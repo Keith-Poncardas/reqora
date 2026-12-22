@@ -384,8 +384,7 @@ jobs:
             echo "- Vercel deploy secrets not configured; skipping Vercel deploy." >> "${GITHUB_STEP_SUMMARY}"
             exit 0
           fi
-          pnpm --dir frontend install --frozen-lockfile
-          pnpm --dir frontend build
-          npx --yes vercel@latest pull --yes --environment=production --token="${VERCEL_TOKEN}" --cwd=frontend
-          npx --yes vercel@latest deploy --prebuilt --prod --token="${VERCEL_TOKEN}" --cwd=frontend
+          npx --yes vercel@69.7.0 pull --yes --environment=production
+          npx --yes vercel@69.7.0 build --prod
+          npx --yes vercel@69.7.0 deploy --prebuilt --prod
           echo "- Vercel SPA deployed to production." >> "${GITHUB_STEP_SUMMARY}"

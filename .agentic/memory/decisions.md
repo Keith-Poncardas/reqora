@@ -44,3 +44,10 @@ Adopted 14-table relational PostgreSQL schema on Neon using Go-generated UUIDv7 
 - **Date:** 2026-12-22
 
 Production launch uses free provider domains first (*.vercel.app + *.onrender.com), co-locating Neon PostgreSQL (reqora-prod) and Render Go API (reqora-api) in Singapore (ap-southeast-1) with Vercel SPA (reqora). Operational/Owner email is poncardask03@gmail.com (OWNER_EMAIL, Google Cloud OAuth consent contact, and Brevo verified sender). Transactional emails use Brevo Free SMTP (smtp-relay.brevo.com:587, starttls, 300/day, delivery logs) for P4-S3/P5-S1 notifications only (exclusive Google OAuth 2.0 preserved). MCP strategy combines vercel-plugin MCP, official remote Neon/Render MCP servers, and guided Google Cloud Console setup for the dedicated Reqora OAuth 2.0 Web Client. GitHub Actions ci.yml is the sole gated production deploy path (Render/Vercel git auto-deploy disabled) with daily age-encrypted db-backup.yml using 30-day GitHub Actions artifact storage. DRAFT.md is gitignored locally while SDD docs/adapters are committed and tagged v1.0.0 after CI passes green.
+
+## ADR-008: Gmail SMTP App Password for Initial Free-Domain Launch
+
+- **Date:** 2026-12-22
+- **Tags:** smtp, operations, release
+
+Amended ADR-007 SMTP provider for initial free-domain launch from Brevo Free SMTP to Gmail SMTP App Password (smtp.gmail.com:587, starttls, poncardask03@gmail.com) after Brevo SMS OTP failed on PH carrier. Provides ~500 emails/day free, zero SMS onboarding friction, native gmail.com SPF/DKIM/DMARC PASS alignment, and zero code changes to wneessen/go-mail when upgrading to Brevo/Resend after a custom domain is attached.
