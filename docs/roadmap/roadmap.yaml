@@ -627,7 +627,7 @@ phases:
       all project changes to main, push to origin, confirm GitHub Actions CI passes
       green, create annotated tag v1.0.0, and publish the full v1.0.0 GitHub Release.
     depends_on: []
-    status: IN PROGRESS
+    status: IMPLEMENTED
     acceptance_criteria:
     - DRAFT.md is gitignored (preserved locally) and zero .env/secret files are tracked
       or committed
@@ -638,6 +638,7 @@ phases:
     - Annotated Git tag v1.0.0 and full GitHub Release with structured release notes
       are published and verified synchronized
     started_at: '2026-12-22T17:51:14Z'
+    completed_at: '2026-12-22T18:13:24Z'
   - id: FEAT-005
     kind: feature
     slug: production-mcp-connections-core-infrastructure-setup
@@ -649,7 +650,7 @@ phases:
       Turnstile production keys, and offline age backup keypair.
     depends_on:
     - FEAT-004
-    status: PLANNED
+    status: IMPLEMENTED
     acceptance_criteria:
     - Vercel plugin MCP, official remote Neon MCP, and official remote Render MCP
       connections are authenticated and verified
@@ -661,6 +662,8 @@ phases:
     - Dedicated Reqora Google OAuth 2.0 Web Client (poncardask03@gmail.com consent
       contact), real Cloudflare Turnstile production keys, and offline age backup
       keypair are configured
+    started_at: '2026-12-22T18:16:14Z'
+    completed_at: '2026-12-22T18:48:15Z'
   - id: FEAT-006
     kind: feature
     slug: production-transactional-smtp-deliverability-configuration
@@ -671,7 +674,7 @@ phases:
       into Render, and verify live outbound delivery.
     depends_on:
     - FEAT-005
-    status: PLANNED
+    status: IMPLEMENTED
     acceptance_criteria:
     - Brevo Free SMTP account and verified sender poncardask03@gmail.com (SMTP_FROM_NAME=Reqora)
       are configured with zero code changes to wneessen/go-mail
@@ -682,6 +685,8 @@ phases:
       steps are documented
     - Live transactional email delivery succeeds and is confirmed in Brevo delivery
       logs and recipient inbox
+    started_at: '2026-12-22T18:54:31Z'
+    completed_at: '2026-12-22T19:15:39Z'
   - id: FEAT-007
     kind: feature
     slug: production-deployment-cutover-end-to-end-verification
@@ -692,7 +697,7 @@ phases:
       production deployment, and verify live end-to-end flows.
     depends_on:
     - FEAT-006
-    status: PLANNED
+    status: IN PROGRESS
     acceptance_criteria:
     - frontend/vercel.json /api/* rewrite points to the live production Render backend
       URL and Render/Vercel git auto-deploy is disabled in favor of GitHub Actions
@@ -704,3 +709,4 @@ phases:
       sync, and Brevo SMTP notification delivery'
     - Manual workflow_dispatch run of db-backup.yml succeeds and produces a verified
       encrypted .dump.age + .sha256 artifact
+    started_at: '2026-12-22T19:16:26Z'

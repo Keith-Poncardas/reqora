@@ -3,13 +3,13 @@
 # Development Roadmap
 
 - **Roadmap Status:** `approved` (v2)
-- **Progress:** 20/24 specifications implemented (83%)
+- **Progress:** 23/24 specifications implemented (96%)
 
 | Status | Count |
 |---|---:|
-| IMPLEMENTED | 20 |
+| IMPLEMENTED | 23 |
 | IN PROGRESS | 1 |
-| PLANNED | 3 |
+| PLANNED | 0 |
 | BLOCKED | 0 |
 | SUPERSEDED | 0 |
 
@@ -51,10 +51,10 @@ FEATURES — Post-MVP Features & Enhancements  [STATUS: IMPLEMENTED]
     [IMPLEMENTED] FEAT-003 — Open-Source Project README & Local Setup Guide
 
 RELEASE-1 — Initial Release & Production Deployment  [STATUS: IN PROGRESS]
-    [IN PROGRESS] FEAT-004 — Initial Git Release & Repository Publishing
-    [PLANNED    ] FEAT-005 — Production MCP Connections & Core Infrastructure Setup
-    [PLANNED    ] FEAT-006 — Production Transactional SMTP & Deliverability Configuration
-    [PLANNED    ] FEAT-007 — Production Deployment Cutover & End-to-End Verification
+    [IMPLEMENTED] FEAT-004 — Initial Git Release & Repository Publishing
+    [IMPLEMENTED] FEAT-005 — Production MCP Connections & Core Infrastructure Setup
+    [IMPLEMENTED] FEAT-006 — Production Transactional SMTP & Deliverability Configuration
+    [IN PROGRESS] FEAT-007 — Production Deployment Cutover & End-to-End Verification
 
 ```
 
@@ -252,34 +252,37 @@ RELEASE-1 — Initial Release & Production Deployment  [STATUS: IN PROGRESS]
 ### RELEASE-1 — Initial Release & Production Deployment (`IN PROGRESS`)
 **Milestone:** v1.0.0 GitHub Release published and Reqora live in production on Vercel, Render, Neon PostgreSQL, Google OAuth 2.0, Cloudflare Turnstile, and Brevo Free SMTP
 
-#### `[IN PROGRESS]` `[FEATURE]` FEAT-004: Initial Git Release & Repository Publishing
+#### `[IMPLEMENTED]` `[FEATURE]` FEAT-004: Initial Git Release & Repository Publishing
 - **Objective:** Add DRAFT.md to .gitignore, verify zero secrets in working tree, commit all project changes to main, push to origin, confirm GitHub Actions CI passes green, create annotated tag v1.0.0, and publish the full v1.0.0 GitHub Release.
 - **Depends on:** None
+- **Completed at:** `2026-12-22T18:13:24Z`
 - **Acceptance Criteria:**
-  - [ ] DRAFT.md is gitignored (preserved locally) and zero .env/secret files are tracked or committed
-  - [ ] All project code, SDD docs/specs, and AI adapters are committed cleanly to main and pushed to origin
-  - [ ] GitHub Actions CI (.github/workflows/ci.yml) passes green on origin/main before tagging
-  - [ ] Annotated Git tag v1.0.0 and full GitHub Release with structured release notes are published and verified synchronized
+  - [x] DRAFT.md is gitignored (preserved locally) and zero .env/secret files are tracked or committed
+  - [x] All project code, SDD docs/specs, and AI adapters are committed cleanly to main and pushed to origin
+  - [x] GitHub Actions CI (.github/workflows/ci.yml) passes green on origin/main before tagging
+  - [x] Annotated Git tag v1.0.0 and full GitHub Release with structured release notes are published and verified synchronized
 
-#### `[PLANNED]` `[FEATURE]` FEAT-005: Production MCP Connections & Core Infrastructure Setup
+#### `[IMPLEMENTED]` `[FEATURE]` FEAT-005: Production MCP Connections & Core Infrastructure Setup
 - **Objective:** Connect and verify Vercel, Neon, and Render MCP integrations; provision co-located Singapore (ap-southeast-1) Neon PostgreSQL (reqora-prod) and Render Go API (reqora-api) plus Vercel SPA (reqora); run migrations and reqora_app role hardening; configure dedicated Reqora Google OAuth 2.0 Web Client, Cloudflare Turnstile production keys, and offline age backup keypair.
 - **Depends on:** FEAT-004
+- **Completed at:** `2026-12-22T18:48:15Z`
 - **Acceptance Criteria:**
-  - [ ] Vercel plugin MCP, official remote Neon MCP, and official remote Render MCP connections are authenticated and verified
-  - [ ] Dedicated Neon project reqora-prod (Singapore) has all 14 migrations applied and reqora_app least-privilege role hardened (append-only audit_logs)
-  - [ ] Dedicated Render service reqora-api (Singapore, -tags production) and Vercel project reqora are provisioned with OWNER_EMAIL=poncardask03@gmail.com and zero committed secrets
-  - [ ] Dedicated Reqora Google OAuth 2.0 Web Client (poncardask03@gmail.com consent contact), real Cloudflare Turnstile production keys, and offline age backup keypair are configured
+  - [x] Vercel plugin MCP, official remote Neon MCP, and official remote Render MCP connections are authenticated and verified
+  - [x] Dedicated Neon project reqora-prod (Singapore) has all 14 migrations applied and reqora_app least-privilege role hardened (append-only audit_logs)
+  - [x] Dedicated Render service reqora-api (Singapore, -tags production) and Vercel project reqora are provisioned with OWNER_EMAIL=poncardask03@gmail.com and zero committed secrets
+  - [x] Dedicated Reqora Google OAuth 2.0 Web Client (poncardask03@gmail.com consent contact), real Cloudflare Turnstile production keys, and offline age backup keypair are configured
 
-#### `[PLANNED]` `[FEATURE]` FEAT-006: Production Transactional SMTP & Deliverability Configuration
+#### `[IMPLEMENTED]` `[FEATURE]` FEAT-006: Production Transactional SMTP & Deliverability Configuration
 - **Objective:** Configure Brevo Free SMTP (smtp-relay.brevo.com:587, starttls, 300 emails/day) with verified sender poncardask03@gmail.com for Reqora's existing P4-S3 notifications and P5-S1 Owner security alerts, inject SMTP_* env vars into Render, and verify live outbound delivery.
 - **Depends on:** FEAT-005
+- **Completed at:** `2026-12-22T19:15:39Z`
 - **Acceptance Criteria:**
-  - [ ] Brevo Free SMTP account and verified sender poncardask03@gmail.com (SMTP_FROM_NAME=Reqora) are configured with zero code changes to wneessen/go-mail
-  - [ ] SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM, SMTP_FROM_NAME, and SMTP_TLS_MODE=starttls are stored exclusively in Render environment variables
-  - [ ] Exclusive Google OAuth 2.0 scope is preserved (notifications and security alerts only; zero local password reset flows) and future custom-domain SPF/DKIM/DMARC steps are documented
-  - [ ] Live transactional email delivery succeeds and is confirmed in Brevo delivery logs and recipient inbox
+  - [x] Brevo Free SMTP account and verified sender poncardask03@gmail.com (SMTP_FROM_NAME=Reqora) are configured with zero code changes to wneessen/go-mail
+  - [x] SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM, SMTP_FROM_NAME, and SMTP_TLS_MODE=starttls are stored exclusively in Render environment variables
+  - [x] Exclusive Google OAuth 2.0 scope is preserved (notifications and security alerts only; zero local password reset flows) and future custom-domain SPF/DKIM/DMARC steps are documented
+  - [x] Live transactional email delivery succeeds and is confirmed in Brevo delivery logs and recipient inbox
 
-#### `[PLANNED]` `[FEATURE]` FEAT-007: Production Deployment Cutover & End-to-End Verification
+#### `[IN PROGRESS]` `[FEATURE]` FEAT-007: Production Deployment Cutover & End-to-End Verification
 - **Objective:** Align frontend/vercel.json rewrite target with the live Render URL, disable Render/Vercel git auto-deploy so GitHub Actions ci.yml gates every release, configure production and db-backup.yml GitHub Actions secrets, run the gated production deployment, and verify live end-to-end flows.
 - **Depends on:** FEAT-006
 - **Acceptance Criteria:**
