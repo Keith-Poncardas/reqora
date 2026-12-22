@@ -103,7 +103,7 @@ jobs:
           echo "Uploaded encrypted backup to Cloudflare R2 bucket ${R2_BUCKET}."
 
       - name: Upload encrypted backup artifact (30-day off-Neon retention)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.dump.outputs.basename }}-encrypted
           path: |
