@@ -1,0 +1,58 @@
+# Agentic Tooling (atool) project configuration
+# Edit safely — preserved across 'atool upgrade'. Run 'atool sync' after changing agents.
+
+project:
+  name: reqora
+  description: ''
+agents:
+  enabled:
+  - antigravity
+  - claude
+workflow:
+  mode: individual
+  database:
+    enabled: true
+    paradigm: auto
+  design:
+    enabled: true
+    preferred_skill: ''
+    framework: auto
+  roadmap:
+    allow_parallel_specs: false
+  team:
+    preset: lite
+    boundary_enforcement: warn
+    allow_parallel_across_owners: true
+    max_active_per_developer: 1
+    require_integration_gate: false
+    auto_branch_per_feature: false
+    require_architecture_map: false
+    require_lead: true
+    require_email: true
+    lead_only_completion: false
+    allow_dev_bug_draft: false
+  git:
+    enabled: false
+    strategy: gitflow
+    production_branch: main
+    development_branch: develop
+    branch_per_spec: false
+    branch_prefix: spec/
+    feature_branch_prefix: feature/
+    fix_branch_prefix: fix/
+    refactor_branch_prefix: refactor/
+    hotfix_branch_prefix: hotfix/
+    remote: origin
+    merge_mode: local
+    tag_prefix: v
+    changelog: true
+    version_files: []
+    deploy:
+      auto_deploy: false
+commands:
+  test: 'go -C backend test ./... && pnpm --dir frontend test'
+  lint: 'go -C backend vet ./...'
+  typecheck: 'pnpm --dir frontend check'
+  build: 'go -C backend build ./... && pnpm --dir frontend build'
+  deploy_dev: ''
+  deploy_prod: ''

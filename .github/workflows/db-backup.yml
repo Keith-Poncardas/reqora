@@ -1,0 +1,115 @@
+name: Daily Encrypted PostgreSQL Backup
+
+on:
+  schedule:
+    # Run daily at 03:00 UTC off-peak.
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-backup-production
+  cancel-in-progress: false
+
+jobs:
+  encrypted-backup:
+    name: pg_dump + age encrypt + off-Neon upload
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Validate required secrets and TLS enforcement
+        env:
+          NEON_DIRECT_DATABASE_URL: ${{ secrets.NEON_DIRECT_DATABASE_URL }}
+          BACKUP_AGE_PUBLIC_KEY: ${{ secrets.BACKUP_AGE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NEON_DIRECT_DATABASE_URL}" ]; then
+            echo "::error::NEON_DIRECT_DATABASE_URL secret is required for daily encrypted backups."
+            exit 1
+          fi
+          if [ -z "${BACKUP_AGE_PUBLIC_KEY}" ]; then
+            echo "::error::BACKUP_AGE_PUBLIC_KEY secret is required (public recipient key only; keep private key offline)."
+            exit 1
+          fi
+          if [[ "${NEON_DIRECT_DATABASE_URL}" != *"sslmode=require"* && "${NEON_DIRECT_DATABASE_URL}" != *"sslmode=verify-full"* ]]; then
+            echo "::error::NEON_DIRECT_DATABASE_URL must enforce TLS (sslmode=require or sslmode=verify-full)."
+            exit 1
+          fi
+          if [[ "${BACKUP_AGE_PUBLIC_KEY}" != age1* ]]; then
+            echo "::error::BACKUP_AGE_PUBLIC_KEY must be a valid age1... public recipient key."
+            exit 1
+          fi
+
+      - name: Install PostgreSQL client and age
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client age
+
+      - name: Dump Neon PostgreSQL and encrypt with age public key
+        id: dump
+        env:
+          NEON_DIRECT_DATABASE_URL: ${{ secrets.NEON_DIRECT_DATABASE_URL }}
+          BACKUP_AGE_PUBLIC_KEY: ${{ secrets.BACKUP_AGE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          BACKUP_DIR="${RUNNER_TEMP}/reqora-backup"
+          mkdir -p "${BACKUP_DIR}"
+          chmod 700 "${BACKUP_DIR}"
+
+          TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+          BASENAME="reqora-pg-${TIMESTAMP}"
+          PLAIN_FILE="${BACKUP_DIR}/${BASENAME}.dump"
+          ENC_FILE="${BACKUP_DIR}/${BASENAME}.dump.age"
+          SHA_FILE="${BACKUP_DIR}/${BASENAME}.dump.age.sha256"
+
+          pg_dump \
+            --format=custom \
+            --no-owner \
+            --no-privileges \
+            --file="${PLAIN_FILE}" \
+            "${NEON_DIRECT_DATABASE_URL}"
+
+          age --encrypt -r "${BACKUP_AGE_PUBLIC_KEY}" -o "${ENC_FILE}" "${PLAIN_FILE}"
+          shred -u "${PLAIN_FILE}" 2>/dev/null || rm -f "${PLAIN_FILE}"
+
+          (cd "${BACKUP_DIR}" && sha256sum "${BASENAME}.dump.age" > "${SHA_FILE}")
+
+          echo "backup_dir=${BACKUP_DIR}" >> "${GITHUB_OUTPUT}"
+          echo "basename=${BASENAME}" >> "${GITHUB_OUTPUT}"
+          echo "enc_file=${ENC_FILE}" >> "${GITHUB_OUTPUT}"
+          echo "sha_file=${SHA_FILE}" >> "${GITHUB_OUTPUT}"
+
+      - name: Upload encrypted backup to private Cloudflare R2 (when configured)
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+        run: |
+          set -euo pipefail
+          if [ -z "${R2_ENDPOINT}" ] || [ -z "${R2_BUCKET}" ] || [ -z "${AWS_ACCESS_KEY_ID}" ] || [ -z "${AWS_SECRET_ACCESS_KEY}" ]; then
+            echo "Cloudflare R2 secrets not configured; skipping R2 upload (encrypted GitHub Actions artifact fallback remains active)."
+            exit 0
+          fi
+          aws s3 cp "${{ steps.dump.outputs.enc_file }}" "s3://${R2_BUCKET}/reqora/daily/${{ steps.dump.outputs.basename }}.dump.age" --endpoint-url "${R2_ENDPOINT}"
+          aws s3 cp "${{ steps.dump.outputs.sha_file }}" "s3://${R2_BUCKET}/reqora/daily/${{ steps.dump.outputs.basename }}.dump.age.sha256" --endpoint-url "${R2_ENDPOINT}"
+          echo "Uploaded encrypted backup to Cloudflare R2 bucket ${R2_BUCKET}."
+
+      - name: Upload encrypted backup artifact (30-day off-Neon retention)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.dump.outputs.basename }}-encrypted
+          path: |
+            ${{ steps.dump.outputs.enc_file }}
+            ${{ steps.dump.outputs.sha_file }}
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Clean up temporary backup directory
+        if: always()
+        run: |
+          rm -rf "${RUNNER_TEMP}/reqora-backup"

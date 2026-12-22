@@ -1,0 +1,706 @@
+metadata:
+  artifact: roadmap
+  status: approved
+  version: 2
+  updated_at: '2026-12-22T15:51:00Z'
+  upstream_hashes:
+    project_context: f6f394002d4a20803a802cc82145828b65f346b1dfb50c5289a1573bb15d2d2c
+    database: 1e8ec21ca0ae5445b12940f4bf0fa83caa8a983886089a5a645655d5ef1592d8
+    design: 32f7b8dc4adcd2da143a24b8f13a024e8a7214e9e6cca77c2ed47bc65706446f
+phases:
+- id: PHASE-1
+  title: Core Infrastructure, Security Baseline & Design Shell
+  milestone: Go backend, Neon PostgreSQL schema, enterprise security middleware, and
+    Reqora SPA design shell verified locally
+  status: IMPLEMENTED
+  specs:
+  - id: P1-S1
+    slug: backend-and-database-foundation
+    title: Go Backend Scaffolding, Neon PostgreSQL Pool & Initial Migrations
+    objective: Establish the modular Go REST API layout, Neon PostgreSQL pooled connection,
+      least-privilege DB roles, and versioned SQL migrations for all 14 schema tables
+      and indexes.
+    scope: Go module setup, environment config separation (dev/prod), UUIDv7 generator,
+      pgxpool over Neon PgBouncer (-pooler), SQL migrations, health endpoint, structured
+      JSON logging, and baseline Go test harness.
+    deliverables:
+    - Modular Go backend directory structure with idiomatic Go doc comments
+    - Versioned PostgreSQL migrations implementing all 14 tables, CHECK constraints,
+      composite FKs, and indexes from docs/database/architecture.md
+    - Least-privilege runtime role setup script (reqora_app with SELECT/INSERT only
+      on audit_logs)
+    - Neon-safe pgxpool configuration (MinConns=0, MaxConns=8, sslmode=require) and
+      /api/healthz endpoint
+    - Baseline Go unit and PostgreSQL integration test suite
+    requirements:
+    - Project Context Sections 5.1, 5.2, 5.3, 7.1, 7.2
+    - Database Architecture Sections 1-5
+    depends_on: []
+    acceptance_criteria:
+    - All 14 tables, constraints, and indexes migrate cleanly up and down against
+      PostgreSQL
+    - requests table enforces mandatory decline_reason on declined status, submitted-only
+      withdrawal, http(s) reference_url, and contains no priority/urgency column
+    - reqora_app DB role cannot UPDATE or DELETE rows in audit_logs
+    - /api/healthz returns 200 OK with database connectivity check and baseline go
+      test passes
+    status: IMPLEMENTED
+    started_at: '2026-12-21T11:31:48Z'
+    completed_at: '2026-12-21T11:55:36Z'
+  - id: P1-S2
+    slug: security-middleware-and-audit-core
+    title: Enterprise Security Middleware, Rate Limiting & Append-Only Audit Core
+    objective: Implement defense-in-depth HTTP security headers, per-IP/per-user rate
+      limiting, Origin/CSRF protection, payload validation limits, and the append-only
+      audit logging service before exposing auth or domain endpoints.
+    scope: Reusable Go HTTP middleware stack (security headers, body limits, rate
+      limiter, CSRF/Origin checks, sanitized error responder) and append-only audit_logs
+      repository.
+    deliverables:
+    - HTTP security headers middleware (CSP, HSTS, X-Content-Type-Options, Referrer-Policy,
+      Permissions-Policy, X-Frame-Options, X-Robots-Tag)
+    - In-memory token-bucket rate limiter supporting per-IP and per-user policies
+      with 429 Retry-After responses
+    - Request body size limiter, Origin/Referer verifier, and session-bound CSRF validation
+      middleware
+    - Sanitized JSON error helper preventing stack trace or internal detail leakage
+    - Append-only audit_logs writer service with unit and httptest security verification
+    requirements:
+    - Project Context Sections 7.1, 7.3
+    - Database Architecture Section 2.5
+    depends_on:
+    - P1-S1
+    acceptance_criteria:
+    - All API responses include strict security and anti-indexing headers
+    - Mutating requests with invalid Origin or missing/invalid CSRF token are rejected
+      with 403
+    - Excessive requests trigger 429 rate limiting and record security.rate_limit_exceeded
+      audit entries
+    - Internal errors return sanitized generic messages without leaking SQL, tokens,
+      or stack traces
+    status: IMPLEMENTED
+    started_at: '2026-12-21T11:56:43Z'
+    completed_at: '2026-12-21T12:10:26Z'
+  - id: P1-S3
+    slug: frontend-spa-and-design-shell
+    title: SvelteKit Pure SPA Shell, shadcn-svelte Design System & Reqora Branding
+    objective: Scaffold the SvelteKit pure SPA frontend on Vite with Tailwind CSS
+      v4, shadcn-svelte, Light/Dark/System themes, custom Reqora geometric branding,
+      Vercel proxy config, and responsive workspace shell.
+    scope: Frontend scaffolding, design token integration from docs/design/tokens.json,
+      custom SVG logo/favicons, robots.txt, vercel.json /api/* rewrites, responsive
+      App Shell components, and Vitest + Testing Library setup.
+    deliverables:
+    - SvelteKit SPA configured with adapter-static (ssr=false), Vite, Tailwind CSS
+      v4, shadcn-svelte, lucide-svelte, and self-hosted Inter + JetBrains Mono fonts
+    - CSS variables and Light (default), Dark, and System theme store with pre-paint
+      FOUC prevention
+    - Custom 24x24 geometric Reqora R monogram SVG logo and adaptive light/dark favicons
+    - Vercel configuration (vercel.json) with /api/* rewrite proxy, SPA fallback,
+      security headers, and Disallow-all robots.txt
+    - Responsive App Shell layout (collapsible 240px sidebar, 56px header, 32px connection
+      banner slot) and Vitest + Testing Library baseline tests
+    requirements:
+    - Project Context Sections 4.7, 5.1, 5.2, 5.3, 7.1
+    - Design System Sections 1-9
+    depends_on: []
+    acceptance_criteria:
+    - Static SPA builds cleanly for Vercel with zero SSR dependencies and strict CSP
+      compatibility
+    - Theme switcher toggles Light, Dark, and System modes dynamically and persists
+      across reloads without flicker
+    - robots.txt disallows all crawlers and Reqora geometric logo/favicon render cleanly
+      in both light and dark modes
+    - Baseline Vitest and Testing Library component tests pass with JSDoc coverage
+      on modules
+    status: IMPLEMENTED
+    started_at: '2026-12-21T12:11:38Z'
+    completed_at: '2026-12-21T13:25:58Z'
+- id: PHASE-2
+  title: Authentication, RBAC & Multi-Project Access Control
+  milestone: Exclusive Google OAuth login, Owner bootstrap, multi-project lifecycle,
+    Turnstile-protected invites, and approval-gated client onboarding working end-to-end
+  status: IMPLEMENTED
+  specs:
+  - id: P2-S1
+    slug: google-oauth-and-session-auth
+    title: Exclusive Google OAuth 2.0, Hashed Sessions & User Settings
+    objective: Implement exclusive Google OAuth 2.0 (state + PKCE S256) authentication,
+      Owner bootstrap via OWNER_EMAIL, hashed server-side sessions with HttpOnly cookies,
+      user settings, and the minimal Login UI.
+    scope: Google OAuth flow, session cookie lifecycle, non-production CI OAuth stub,
+      /api/auth/me and user preferences endpoints, /login page, auth route guards,
+      and Settings modal.
+    deliverables:
+    - Go Google OAuth 2.0 handler with state, PKCE S256, ID-token/nonce validation,
+      and OWNER_EMAIL bootstrap
+    - SHA-256 hashed opaque session creation, lookup, idle/absolute expiry, and logout
+      revocation in sessions table
+    - Strictly non-production test-only Google OAuth stub gated by explicit non-prod
+      build/env flags for CI E2E
+    - User profile & settings endpoints (email_notifications_enabled mute toggle;
+      read-only Google name/email/avatar)
+    - SvelteKit /login page (Continue with Google only), auth guard, user sidebar
+      footer, and Settings modal
+    requirements:
+    - Project Context Sections 3, 4.6, 6, 7.1
+    - Design System Section 6.1
+    - Database Architecture Section 2.1
+    depends_on:
+    - P1-S2
+    - P1-S3
+    acceptance_criteria:
+    - Users authenticate exclusively via Google OAuth with zero email/password login
+      or avatar upload controls
+    - Session cookies are HttpOnly, Secure (in prod), SameSite=Lax, and only SHA-256
+      hashes are stored in PostgreSQL
+    - First sign-in matching OWNER_EMAIL receives global_role=owner; other new users
+      default to client
+    - Auth login successes, failures, and logouts are written to audit_logs and verified
+      by unit/integration tests
+    status: IMPLEMENTED
+    started_at: '2026-12-21T13:50:39Z'
+    completed_at: '2026-12-21T14:28:18Z'
+  - id: P2-S2
+    slug: projects-rbac-and-member-management
+    title: Multi-Project CRUD, Archive/Delete Lifecycle & Developer RBAC
+    objective: Build isolated multi-project workspaces with Owner project management,
+      archive/unarchive read-only mode, gated archived hard-delete, Developer promotion/assignment,
+      and member removal.
+    scope: Project CRUD, RBAC project authorization middleware, Developer role/assignment
+      endpoints, member removal revoking access while preserving history, sidebar
+      Project Switcher, and Project Settings/Members UI.
+    deliverables:
+    - Project authorization middleware enforcing Owner or active project_members access
+      on all project-scoped endpoints
+    - Owner endpoints for creating/editing projects, archiving/unarchiving, and hard-deleting
+      archived projects only
+    - Owner endpoints for promoting Developers, assigning Developers to projects,
+      and removing members (soft-removal revoking access immediately)
+    - Frontend Sidebar Project Switcher (active & archived pills), Create/Edit Project
+      dialogs, Members tab, and Project Settings tab with typed-name delete confirmation
+    requirements:
+    - Project Context Sections 3, 4.1, 7.1
+    - Design System Sections 5, 6.1, 6.2
+    - Database Architecture Section 2.2
+    depends_on:
+    - P2-S1
+    acceptance_criteria:
+    - Non-members receive 403/404 on every project resource endpoint; Developers cannot
+      create projects or manage global Developer accounts
+    - Archived projects block all mutating operations while preserving full read-only
+      visibility; active projects cannot be hard-deleted
+    - Removing a member revokes project API access immediately while retaining their
+      historical attribution
+    - All role changes, project lifecycle transitions, and member removals emit audit_logs
+      entries
+    status: IMPLEMENTED
+    started_at: '2026-12-21T15:11:47Z'
+    completed_at: '2026-12-21T15:59:36Z'
+  - id: P2-S3
+    slug: project-invites-turnstile-and-access-approvals
+    title: Shareable Invite Links, Cloudflare Turnstile & Client Access Approvals
+    objective: Enable Owner-managed shareable project invite links (copy/rotate/revoke),
+      Turnstile-protected client access requests, and Owner/Developer approval workflows.
+    scope: Invite link lifecycle API, Cloudflare Turnstile server-side verification,
+      project_access_requests submission and approve/decline endpoints, /invite/[token]
+      onboarding page, and Pending Approvals UI.
+    deliverables:
+    - Invite link endpoints allowing Owner to fetch, generate, rotate (atomic revoke+insert),
+      and revoke a project's single active 256-bit invite token
+    - Public invite preview endpoint exposing project name only plus Turnstile-verified
+      POST access-request endpoint preventing duplicate pending requests
+    - Owner and assigned Developer endpoints to list, approve (creating active project_members
+      client row), or decline pending access requests
+    - Frontend /invite/[token] page integrating Cloudflare Turnstile and pending/declined
+      states, plus Pending Approvals queue and Invite Link controls in Project Settings/Members
+    requirements:
+    - Project Context Sections 3, 4.1, 6, 7.1
+    - Design System Section 6.1
+    - Database Architecture Section 2.2
+    depends_on:
+    - P2-S2
+    acceptance_criteria:
+    - Clients cannot access any project resources until explicitly approved by Owner
+      or an assigned Developer
+    - Access request submission rejects invalid/missing Cloudflare Turnstile tokens
+      and logs security.turnstile_failed
+    - Rotating or revoking an invite link immediately invalidates the old token while
+      keeping existing approved members intact
+    - Integration tests verify full invite -> Turnstile -> pending -> approve/decline
+      -> project access isolation flow
+    status: IMPLEMENTED
+    started_at: '2026-12-21T16:02:08Z'
+    completed_at: '2026-12-21T16:38:24Z'
+- id: PHASE-3
+  title: Client Request Management & Trello-Like Kanban Board
+  milestone: Clients submit, edit, and withdraw requests with zero priority controls;
+    Developers manage the 6-column Kanban board with drag-and-drop, mandatory decline
+    reasons, and per-request comments
+  status: IMPLEMENTED
+  specs:
+  - id: P3-S1
+    slug: client-request-crud-and-validation
+    title: Client Request Submission, Edit/Withdraw Rules & Safe Markdown/URLs
+    objective: Implement project-scoped client request creation, listing, submitter-only
+      edit/withdraw while Submitted, safe Markdown sanitization, and inert reference
+      URL validation with zero priority fields.
+    scope: Request CRUD API, Markdown and URL sanitization, submitter-only Submitted
+      edit/withdraw enforcement, and frontend Request Submission/Edit modal.
+    deliverables:
+    - Project-scoped REST endpoints to create, list, fetch, edit, and withdraw requests
+      across all 6 request types (zero priority/urgency fields)
+    - Server-side validation for title, basic Markdown description, and inert http(s)
+      reference_url (no server-side fetching/SSRF)
+    - Enforcement that all approved project clients can view all project requests
+      while only the submitter can edit/withdraw during Submitted status
+    - Frontend New/Edit Request dialog with safe Markdown preview and zero priority
+      or file-upload inputs
+    requirements:
+    - Project Context Sections 4.2, 7.1
+    - Design System Sections 6.1, 9
+    - Database Architecture Section 2.3
+    depends_on:
+    - P2-S3
+    acceptance_criteria:
+    - No priority or urgency field exists in API payloads, database schema, or frontend
+      forms
+    - Clients can view all non-withdrawn requests in their approved project and edit/withdraw
+      their own only while status is submitted
+    - Malicious Markdown HTML/JS payloads and non-http(s) reference URLs are sanitized
+      or rejected server-side and client-side
+    - Archived projects reject request creation, editing, and withdrawal
+    status: IMPLEMENTED
+    started_at: '2026-12-22T03:29:04Z'
+    completed_at: '2026-12-22T04:22:02Z'
+  - id: P3-S2
+    slug: kanban-board-and-status-transitions
+    title: Shared 6-Column Kanban Board, Developer Drag-and-Drop & Decline Modal
+    objective: Deliver the shared Trello-like 6-column Kanban board with developer-only
+      drag-and-drop and keyboard status changes, mandatory written decline reasons,
+      and the Request Detail Sheet.
+    scope: Status transition endpoint, mandatory decline_reason validation, automatic
+      sorting, ?since= catch-up query, responsive 6-column Kanban UI, Decline Reason
+      dialog, and Request Detail Sheet.
+    deliverables:
+    - Developer/Owner-only PATCH status transition endpoint supporting free transitions
+      across all 6 statuses and requiring non-empty decline_reason for declined
+    - Automatic card ordering by updated_at DESC and incremental ?since= query parameter
+      for reconnect catch-up
+    - Shared responsive 6-column Kanban board (304px desktop columns, mobile status-pill
+      tabs) with WCAG AA status tokens
+    - Developer drag-and-drop + keyboard-accessible Change Status menu, mandatory
+      Decline Request explanation dialog, and 560px Request Detail Sheet
+    requirements:
+    - Project Context Sections 4.3, 4.7, 7.1
+    - Design System Sections 3.2, 5, 6.1, 7, 8
+    - Database Architecture Section 2.3
+    depends_on:
+    - P3-S1
+    acceptance_criteria:
+    - Clients receive 403 when attempting status transitions and see read-only cards
+      without drag handles
+    - Developers can move cards via pointer drag-and-drop or keyboard menu; moving
+      to Declined requires a written explanation displayed on the Request Detail Sheet
+    - Only Developers and Owner can move requests to Completed; card counts and columns
+      match automatic updated_at DESC sorting
+    - Component and handler tests cover RBAC enforcement, decline validation, and
+      mobile/desktop Kanban states
+    status: IMPLEMENTED
+    started_at: '2026-12-22T04:25:08Z'
+    completed_at: '2026-12-22T05:14:24Z'
+  - id: P3-S3
+    slug: per-request-comments
+    title: Per-Request Comment Threads & Clarification Workflow
+    objective: Add chronological per-request comment threads inside the Request Detail
+      Sheet so clients and developers can clarify individual requests cleanly.
+    scope: Request comments REST endpoints with composite project/request isolation,
+      author soft-deletion, and Request Detail Sheet comment UI.
+    deliverables:
+    - Project- and request-scoped REST endpoints for listing, adding, and author soft-deleting
+      per-request comments
+    - Strict same-project isolation verification and archived-project read-only enforcement
+    - Chronological comment thread and composer inside the Request Detail Sheet displaying
+      Google avatars, role tags, and timestamps
+    requirements:
+    - Project Context Sections 4.2, 7.1
+    - Design System Section 6.1
+    - Database Architecture Section 2.3
+    depends_on:
+    - P3-S2
+    acceptance_criteria:
+    - Approved clients and assigned developers can post and view comments only on
+      requests within their authorized project
+    - Cross-project request_id access attempts are rejected at both API authorization
+      and composite FK layers
+    - Authors can soft-delete their own comments and archived projects disable new
+      comments
+    status: IMPLEMENTED
+    started_at: '2026-12-22T05:16:18Z'
+    completed_at: '2026-12-22T05:37:48Z'
+- id: PHASE-4
+  title: Real-Time WebSocket, Project Group Chat & Notifications
+  milestone: Single multiplexed WebSocket delivering live Kanban sync, full-featured
+    lightweight project group chat, real-time in-app notifications, and debounced
+    free SMTP emails
+  status: IMPLEMENTED
+  specs:
+  - id: P4-S1
+    slug: multiplexed-websocket-hub-and-live-board
+    title: Single-Use WS Tickets, Multiplexed Hub & Live Kanban Sync
+    objective: Build the single multiplexed WebSocket connection per user session
+      authenticated via short-lived single-use tickets, with Render free-tier reconnection
+      resilience and real-time Kanban board updates.
+    scope: WS ticket issuance/consumption, Go WebSocket hub with per-project room
+      fan-out and rate limits, frontend reconnect manager with REST catch-up, waking
+      banner, and live Kanban/comment updates.
+    deliverables:
+    - POST /api/auth/ws-ticket issuing SHA-256 hashed 30s single-use tickets consumed
+      atomically on WebSocket upgrade
+    - Go multiplexed WebSocket hub managing per-user connections, project authorization
+      checks, immediate eviction on member removal/logout, and per-socket rate/size
+      limits
+    - Live WebSocket event broadcasts for request creation, editing, withdrawal, status
+      moves, and per-request comments
+    - Frontend WS client with exponential-backoff reconnect, automatic REST ?since=
+      catch-up, slim Waking server / Reconnecting banner, and live Kanban card updates
+    requirements:
+    - Project Context Sections 4.3, 4.6, 5.1, 5.2, 6, 7.1, 7.2
+    - Design System Sections 5, 6.2, 8
+    - Database Architecture Sections 2.1, 3
+    depends_on:
+    - P3-S3
+    acceptance_criteria:
+    - Replaying or using an expired WS ticket fails handshake with 401; unauthorized
+      project subscriptions are rejected
+    - Dragging a Kanban card or posting a request comment updates other connected
+      project members' screens in real time without polling
+    - Simulating a Render socket drop triggers the subtle Reconnecting banner, auto-reconnects,
+      and reconciles missed board changes via REST catch-up
+    - Removing a project member immediately terminates their live project event delivery
+    status: IMPLEMENTED
+    started_at: '2026-12-22T05:40:46Z'
+    completed_at: '2026-12-22T07:33:18Z'
+  - id: P4-S2
+    slug: project-group-chat-realtime
+    title: Full-Featured Lightweight Project Group Chat
+    objective: Implement real-time project group chat over the multiplexed WebSocket
+      with cursor-paginated history, sender editing, soft-deletion, ephemeral typing
+      indicators, and lightweight read-receipt watermarks.
+    scope: Chat message REST/WS endpoints, author edit/delete, ephemeral in-memory
+      typing broadcasts, chat_read_receipts watermark upserts, and Project Chat UI
+      tab.
+    deliverables:
+    - Cursor-paginated chat_messages history endpoint (UUIDv7 keyset pagination) and
+      WS/REST send, author-only edit, and author-only soft-delete handlers
+    - Ephemeral throttled typing indicator broadcasts over WebSocket with zero database
+      writes
+    - Per-user/per-project chat_read_receipts upsert endpoint/WS event broadcasting
+      read watermarks to project members
+    - Frontend Project Chat tab with grouped messages, Google avatars, role tags,
+      (edited) badge, soft-deleted placeholder, inline edit/delete controls, typing
+      strip, and overlapping avatar Seen by watermark
+    requirements:
+    - Project Context Sections 4.5, 7.1, 7.2
+    - Design System Sections 5, 6.1
+    - Database Architecture Section 2.4
+    depends_on:
+    - P4-S1
+    acceptance_criteria:
+    - Multiple developers and clients in a project exchange messages in real time
+      with sender name, Google avatar, and timestamps
+    - Authors can edit (showing edited indicator) and soft-delete (showing deleted
+      placeholder) only their own messages; archived projects are strictly read-only
+    - Typing indicators broadcast ephemerally without writing to PostgreSQL, and read-receipt
+      watermarks scale at O(members) rows
+    - Unauthorized users cannot read history, send messages, or receive WS chat events
+      for another project
+    status: IMPLEMENTED
+    started_at: '2026-12-22T07:47:13Z'
+    completed_at: '2026-12-22T08:53:18Z'
+  - id: P4-S3
+    slug: notifications-and-free-smtp-emails
+    title: Real-Time In-App Notification Tray & Provider-Agnostic Free SMTP Mailer
+    objective: Deliver real-time in-app notifications and free SMTP transactional
+      emails across all Developer and Client triggers with 15-minute offline chat/comment
+      debouncing and user mute controls.
+    scope: Notifications table service, WS push, unread count and mark-read endpoints,
+      provider-agnostic Go SMTP mailer (wneessen/go-mail), PostgreSQL email_debounce_state
+      throttling, and frontend Notification Bell tray.
+    deliverables:
+    - Notification dispatcher persisting notifications and pushing real-time WS events
+      for all Developer and Client triggers (new request, status change + decline
+      reason, request comment, access request/approval/decline, chat message, member
+      removal)
+    - REST endpoints for cursor-paginated notifications, unread badge count, mark-read,
+      and mark-all-as-read
+    - Async provider-agnostic Go SMTP mailer (wneessen/go-mail via SMTP_* env vars)
+      with immediate emails for high-signal events and atomic 15-minute offline-only
+      debouncing via email_debounce_state for chat/comments
+    - Enforcement of users.email_notifications_enabled mute preference and frontend
+      Notification Bell popover + Sonner toasts with deep-linking
+    requirements:
+    - Project Context Sections 4.4, 5.1, 6, 7.2
+    - Design System Section 6.1
+    - Database Architecture Section 2.5
+    depends_on:
+    - P4-S2
+    acceptance_criteria:
+    - Every status change, new request, access request/decision, comment, and chat
+      message creates targeted in-app notifications pushed live via WebSocket
+    - High-signal events dispatch immediate SMTP emails while active chat bursts send
+      at most 1 email per project per 15 minutes only to offline recipients
+    - Users with email_notifications_enabled=false receive in-app notifications but
+      zero outbound emails
+    - Notification bell unread count updates live, supports mark-read/mark-all-read,
+      and deep-links to the referenced project/request/chat
+    status: IMPLEMENTED
+    started_at: '2026-12-22T09:38:37Z'
+    completed_at: '2026-12-22T10:17:13Z'
+- id: PHASE-5
+  title: Security Operations, Full Verification & Production CI/CD
+  milestone: Owner Audit Log viewer and anomaly alerts, full Playwright E2E and security
+    test suites, GitHub Actions release gates, and daily encrypted PostgreSQL backups
+    operational
+  status: IMPLEMENTED
+  specs:
+  - id: P5-S1
+    slug: owner-audit-logs-and-security-alerts
+    title: Owner Audit Log Viewer & Suspicious-Activity SMTP Alerts
+    objective: Expose the append-only security audit trail to the Owner in a filterable
+      UI and add threshold-based, rate-limited SMTP security alerts for suspicious
+      activity spikes.
+    scope: Owner-only /api/admin/audit-logs cursor-paginated filter API, sliding-window
+      anomaly alert trigger using email_debounce_state, and frontend Audit Logs page.
+    deliverables:
+    - Owner-only REST endpoint for cursor-paginated audit_logs filtered by event_type,
+      project_id, actor_id, and date range
+    - Sliding-window security anomaly monitor triggering rate-limited SMTP security
+      alert emails to the Owner on repeated auth failures, rate-limit bursts, or Turnstile
+      failures
+    - Frontend Owner-only Audit Logs page with filter controls, monospace event codes,
+      sanitized metadata viewer, and pagination
+    requirements:
+    - Project Context Sections 3, 7.1
+    - Design System Section 6.1
+    - Database Architecture Section 2.5
+    depends_on:
+    - P4-S3
+    acceptance_criteria:
+    - Developers and Clients receive 403 on /api/admin/audit-logs and cannot see the
+      Audit Logs navigation item
+    - Owner can filter and paginate audit records cleanly without slow OFFSET queries
+    - Simulated auth/rate-limit spikes trigger a rate-limited security alert email
+      to the Owner and log an audit entry without spamming
+    status: IMPLEMENTED
+    started_at: '2026-12-22T10:19:09Z'
+    completed_at: '2026-12-22T12:44:52Z'
+  - id: P5-S2
+    slug: e2e-security-suite-and-cicd-pipeline
+    title: Playwright E2E Suite, Security Verification, GitHub Actions CI/CD & Encrypted
+      Backups
+    objective: Complete the mandatory Playwright end-to-end suite, dedicated security
+      verification suite, automated GitHub Actions deployment gates, and daily encrypted
+      Neon PostgreSQL backup automation.
+    scope: Playwright E2E specs, OWASP/RBAC security integration tests, GitHub Actions
+      CI/CD & vulnerability scanning workflows, Dependabot config, and daily age/GPG-encrypted
+      pg_dump backup workflow + restore runbook.
+    deliverables:
+    - Playwright E2E suite exercising full workflows via non-prod OAuth test stub
+      (login, project lifecycle, invite + Turnstile + approval, request CRUD, Kanban
+      drag-and-drop & decline modal, comments, real-time group chat, notifications,
+      RBAC isolation, theme persistence)
+    - Dedicated security test suite verifying IDOR/BOLA isolation, CSRF/Origin enforcement,
+      XSS/SQLi/SSRF defenses, rate limits, WS ticket single-use, and append-only audit_logs
+      DB permissions
+    - GitHub Actions CI/CD pipeline gating Vercel and Render deployments (format/lint
+      -> govulncheck/gosec/npm audit -> unit -> integration -> Playwright E2E -> production
+      builds -> deploy) plus Dependabot config
+    - Scheduled daily GitHub Actions encrypted pg_dump workflow (age/GPG encrypted
+      off-Neon backup) and documented restore drill runbook
+    requirements:
+    - Project Context Sections 5.2, 6, 7.1, 7.3
+    - Database Architecture Section 5
+    depends_on:
+    - P5-S1
+    acceptance_criteria:
+    - All unit, integration, security, and Playwright E2E suites pass deterministically
+      in GitHub Actions CI
+    - Vulnerability scans (govulncheck, gosec, npm/pnpm audit) and production builds
+      succeed with zero high/critical findings blocking release
+    - Non-production OAuth test stub is verified completely disabled when production
+      build/env flags are active
+    - Encrypted daily backup workflow and documented restore drill execute cleanly
+      against a test PostgreSQL database
+    status: IMPLEMENTED
+    started_at: '2026-12-22T16:06:22Z'
+    completed_at: '2026-12-22T17:09:19Z'
+- id: FIXES
+  title: Bug Fixes & Maintenance
+  milestone: Verified bug fixes and regression safeguards.
+  status: IMPLEMENTED
+  specs:
+  - id: FIX-001
+    kind: fix
+    slug: sanitized-postgresql-connect-diagnostics-and-dev-db-preflight
+    title: Sanitized PostgreSQL Connect Diagnostics and Dev DB Preflight
+    objective: Opaque PostgreSQL startup failure on local dev -> local postgresql-x64-18
+      service stopped (ECONNREFUSED) masked by discarded ping error in database.NewPool/newMigrationProvider
+      and missing local DB preflight in scripts/dev.mjs
+    depends_on: []
+    status: IMPLEMENTED
+    started_at: '2026-12-22T13:41:41Z'
+    completed_at: '2026-12-22T13:57:53Z'
+  - id: FIX-002
+    kind: fix
+    slug: minimal-oauth-sign-in-card-consistent-pre-hydration-page-loader
+    title: Minimal OAuth Sign-In Card & Consistent Pre-Hydration Page Loader
+    objective: 'Cluttered /login card copy and visually mismatched, abruptly removed
+      #reqora-boot-loader (with favicon dark-mode mismatch) -> streamline /login card
+      to logo, heading, and Google CTA and redesign the page loader to share Reqora''s
+      minimal monochrome visual language with smooth transitions'
+    depends_on: []
+    status: IMPLEMENTED
+    started_at: '2026-12-22T14:34:10Z'
+    completed_at: '2026-12-22T14:53:15Z'
+  - id: FIX-003
+    kind: fix
+    slug: consolidate-sidebar-footer-actions-into-single-popover
+    title: Consolidate Sidebar Footer Actions into Single Popover
+    objective: Bottom sidebar renders 3 separate square icon buttons crowding user
+      profile and collapsed rail -> consolidate Settings, Theme, and Sign Out into
+      one compact popover trigger reusing ui/popover PopoverContent
+    depends_on: []
+    status: IMPLEMENTED
+    started_at: '2026-12-22T14:55:35Z'
+    completed_at: '2026-12-22T15:22:52Z'
+- id: FEATURES
+  title: Post-MVP Features & Enhancements
+  milestone: Incremental context-anchored product features.
+  status: IMPLEMENTED
+  specs:
+  - id: FEAT-001
+    kind: feature
+    slug: trello-style-tactile-kanban-card-drag-and-drop
+    title: Trello-Style Tactile Kanban Card Drag-and-Drop
+    objective: Upgrade Kanban request card drag-and-drop with a pointer-driven lifted
+      and tilted floating card, responsive column drop-zone previews, and smooth drop
+      settle animations while preserving existing board behavior and RBAC.
+    depends_on: []
+    status: IMPLEMENTED
+    started_at: '2026-12-22T13:59:55Z'
+    completed_at: '2026-12-22T14:31:54Z'
+  - id: FEAT-002
+    kind: feature
+    slug: real-time-notification-sounds-for-group-chat-and-notifications
+    title: Real-Time Notification Sounds for Group Chat and Notifications
+    objective: Add distinct, lightweight, duplicate-safe notification sounds for incoming
+      Group Chat messages and in-app Notifications integrated into existing real-time
+      event handlers with browser autoplay handling.
+    depends_on: []
+    status: IMPLEMENTED
+    started_at: '2026-12-22T15:43:30Z'
+    completed_at: '2026-12-22T16:05:42Z'
+  - id: FEAT-003
+    kind: feature
+    slug: open-source-project-readme-local-setup-guide
+    title: Open-Source Project README & Local Setup Guide
+    objective: Write a comprehensive open-source README.md under the MIT License with
+      step-by-step local setup, environment configuration, architecture, testing,
+      and contribution documentation for users and developers.
+    depends_on: []
+    status: IMPLEMENTED
+    started_at: '2026-12-22T17:15:20Z'
+    completed_at: '2026-12-22T17:31:05Z'
+- id: RELEASE-1
+  title: Initial Release & Production Deployment
+  milestone: v1.0.0 GitHub Release published and Reqora live in production on Vercel,
+    Render, Neon PostgreSQL, Google OAuth 2.0, Cloudflare Turnstile, and Brevo Free
+    SMTP
+  status: IN PROGRESS
+  specs:
+  - id: FEAT-004
+    kind: feature
+    slug: initial-git-release-repository-publishing
+    title: Initial Git Release & Repository Publishing
+    objective: Add DRAFT.md to .gitignore, verify zero secrets in working tree, commit
+      all project changes to main, push to origin, confirm GitHub Actions CI passes
+      green, create annotated tag v1.0.0, and publish the full v1.0.0 GitHub Release.
+    depends_on: []
+    status: IN PROGRESS
+    acceptance_criteria:
+    - DRAFT.md is gitignored (preserved locally) and zero .env/secret files are tracked
+      or committed
+    - All project code, SDD docs/specs, and AI adapters are committed cleanly to main
+      and pushed to origin
+    - GitHub Actions CI (.github/workflows/ci.yml) passes green on origin/main before
+      tagging
+    - Annotated Git tag v1.0.0 and full GitHub Release with structured release notes
+      are published and verified synchronized
+    started_at: '2026-12-22T17:51:14Z'
+  - id: FEAT-005
+    kind: feature
+    slug: production-mcp-connections-core-infrastructure-setup
+    title: Production MCP Connections & Core Infrastructure Setup
+    objective: Connect and verify Vercel, Neon, and Render MCP integrations; provision
+      co-located Singapore (ap-southeast-1) Neon PostgreSQL (reqora-prod) and Render
+      Go API (reqora-api) plus Vercel SPA (reqora); run migrations and reqora_app
+      role hardening; configure dedicated Reqora Google OAuth 2.0 Web Client, Cloudflare
+      Turnstile production keys, and offline age backup keypair.
+    depends_on:
+    - FEAT-004
+    status: PLANNED
+    acceptance_criteria:
+    - Vercel plugin MCP, official remote Neon MCP, and official remote Render MCP
+      connections are authenticated and verified
+    - Dedicated Neon project reqora-prod (Singapore) has all 14 migrations applied
+      and reqora_app least-privilege role hardened (append-only audit_logs)
+    - Dedicated Render service reqora-api (Singapore, -tags production) and Vercel
+      project reqora are provisioned with OWNER_EMAIL=poncardask03@gmail.com and zero
+      committed secrets
+    - Dedicated Reqora Google OAuth 2.0 Web Client (poncardask03@gmail.com consent
+      contact), real Cloudflare Turnstile production keys, and offline age backup
+      keypair are configured
+  - id: FEAT-006
+    kind: feature
+    slug: production-transactional-smtp-deliverability-configuration
+    title: Production Transactional SMTP & Deliverability Configuration
+    objective: Configure Brevo Free SMTP (smtp-relay.brevo.com:587, starttls, 300
+      emails/day) with verified sender poncardask03@gmail.com for Reqora's existing
+      P4-S3 notifications and P5-S1 Owner security alerts, inject SMTP_* env vars
+      into Render, and verify live outbound delivery.
+    depends_on:
+    - FEAT-005
+    status: PLANNED
+    acceptance_criteria:
+    - Brevo Free SMTP account and verified sender poncardask03@gmail.com (SMTP_FROM_NAME=Reqora)
+      are configured with zero code changes to wneessen/go-mail
+    - SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM, SMTP_FROM_NAME, and SMTP_TLS_MODE=starttls
+      are stored exclusively in Render environment variables
+    - Exclusive Google OAuth 2.0 scope is preserved (notifications and security alerts
+      only; zero local password reset flows) and future custom-domain SPF/DKIM/DMARC
+      steps are documented
+    - Live transactional email delivery succeeds and is confirmed in Brevo delivery
+      logs and recipient inbox
+  - id: FEAT-007
+    kind: feature
+    slug: production-deployment-cutover-end-to-end-verification
+    title: Production Deployment Cutover & End-to-End Verification
+    objective: Align frontend/vercel.json rewrite target with the live Render URL,
+      disable Render/Vercel git auto-deploy so GitHub Actions ci.yml gates every release,
+      configure production and db-backup.yml GitHub Actions secrets, run the gated
+      production deployment, and verify live end-to-end flows.
+    depends_on:
+    - FEAT-006
+    status: PLANNED
+    acceptance_criteria:
+    - frontend/vercel.json /api/* rewrite points to the live production Render backend
+      URL and Render/Vercel git auto-deploy is disabled in favor of GitHub Actions
+      ci.yml
+    - All required GitHub Actions secrets for ci.yml deploy and db-backup.yml (30-day
+      encrypted artifact retention) are configured and gated deploy succeeds
+    - 'Production smoke tests pass: /api/healthz 200 OK, Google OAuth login & Owner
+      bootstrap (poncardask03@gmail.com), Turnstile invite flow, live WebSocket Kanban/chat
+      sync, and Brevo SMTP notification delivery'
+    - Manual workflow_dispatch run of db-backup.yml succeeds and produces a verified
+      encrypted .dump.age + .sha256 artifact

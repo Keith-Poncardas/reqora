@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <style>
+    .frame { fill: #09090B; }
+    .cutout { fill: #FFFFFF; }
+    @media (prefers-color-scheme: dark) {
+      .frame { fill: #FAFAFA; }
+      .cutout { fill: #09090B; }
+    }
+  </style>
+  <rect class="frame" x="2" y="2" width="20" height="20" rx="5" />
+  <path class="cutout" d="M7.5 7.5H13.25C15.0449 7.5 16.5 8.95507 16.5 10.75C16.5 12.2756 15.449 13.5557 14.0312 13.9062L16.75 17H13.9L11.55 14.15H9.75V17H7.5V7.5ZM9.75 9.55V12.1H13.05C13.7956 12.1 14.4 11.4956 14.4 10.75C14.4 10.0044 13.7956 9.55 13.05 9.55H9.75Z" />
+</svg>

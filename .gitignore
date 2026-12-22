@@ -21,5 +21,32 @@
 go.work
 go.work.sum
 
-# env file
+# env files (keep .env.example templates tracked)
 .env
+.env.*
+!.env.example
+!backend/.env.example
+!frontend/.env.example
+
+# Local build outputs
+backend/bin/
+
+# Frontend workspace artifacts
+frontend/node_modules/
+frontend/.svelte-kit/
+frontend/build/
+frontend/coverage/
+frontend/playwright-report/
+frontend/test-results/
+
+# Ignore the specs folder
+specs/
+
+# Local backup & restore drill outputs (never commit dumps or keys)
+*.dump
+*.dump.age
+*.sha256
+*.age.key
+
+# Local raw requirements draft (already archived in docs/context/raw-requirements.md)
+/DRAFT.md
