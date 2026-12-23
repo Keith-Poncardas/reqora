@@ -186,7 +186,10 @@ func stubLogin(t *testing.T, app http.Handler, sub, email, name string) ([]*http
 }
 
 func TestOnboardingEndpoint_ClientLifecycleValidationAndRBAC(t *testing.T) {
-	app, repo, _, _ := newOnboardingTestHandler(t)
+	app, repo, svc, _ := newOnboardingTestHandler(t)
+	if !svc.TestStubEnabled() {
+		t.Skip("OAuth test stub is compiled out under -tags production")
+	}
 
 	// 1. New client signs in: onboarding defaults to not_started, tour_version=1.
 	clientCookies, clientCSRF, clientUser := stubLogin(t, app, "sub-client-1", "newclient@reqora.test", "New Client")
