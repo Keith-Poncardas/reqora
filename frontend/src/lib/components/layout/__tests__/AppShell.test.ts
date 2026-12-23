@@ -267,4 +267,97 @@ describe('AppShell, ConnectionBanner & ThemeSwitcher', () => {
 		});
 		expect(onOpenSettings).toHaveBeenCalledTimes(1);
 	});
+
+	it('highlights Access Requests as active across expanded and collapsed states without affecting sibling links', async () => {
+		const ownerProps = {
+			title: 'Access Requests',
+			user: { name: 'Sam Owner', email: 'sam@example.com', role: 'owner' as const },
+			projects: [{ id: 'p-1', name: 'Inventory System', archived: false }],
+			pendingApprovalsCount: 3,
+			onOpenPendingApprovals: vi.fn(),
+			onOpenTeam: vi.fn(),
+			onOpenAuditLogs: vi.fn()
+		};
+
+		const { container, unmount } = render(AppShell, {
+			props: {
+				...ownerProps,
+				activeAdminNav: 'approvals'
+			}
+		});
+
+		const desktopSidebar = container.querySelector('[data-slot="desktop-sidebar"]') as HTMLElement;
+		expect(desktopSidebar).not.toBeNull();
+
+		const approvalsBtn = within(desktopSidebar).getByRole('button', { name: /Access Requests/i });
+		const teamBtn = within(desktopSidebar).getByRole('button', { name: 'Team & Developers' });
+		const auditBtn = within(desktopSidebar).getByRole('button', { name: 'Audit Logs' });
+		const projectBtn = within(desktopSidebar).getByRole('button', { name: 'Inventory System' });
+
+		expect(approvalsBtn).toHaveAttribute('aria-current', 'page');
+		expect(approvalsBtn).toHaveClass('bg-muted', 'font-medium', 'text-foreground');
+		expect(approvalsBtn).not.toHaveClass('text-muted-foreground');
+
+		const countBadge = within(approvalsBtn).getByText('3');
+		expect(countBadge).toHaveClass('border', 'border-border', 'bg-background', 'text-foreground');
+		expect(countBadge).not.toHaveClass('bg-secondary');
+
+		expect(teamBtn).not.toHaveAttribute('aria-current');
+		expect(teamBtn).toHaveClass('text-muted-foreground');
+		expect(auditBtn).not.toHaveAttribute('aria-current');
+		expect(auditBtn).toHaveClass('text-muted-foreground');
+		expect(projectBtn).not.toHaveAttribute('aria-current');
+		expect(projectBtn).toHaveClass('text-muted-foreground');
+
+		// Collapse desktop sidebar and confirm active state persists on the icon rail button.
+		await fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+		const collapsedApprovalsBtn = within(desktopSidebar).getByRole('button', {
+			name: 'Pending Access Requests'
+		});
+		expect(collapsedApprovalsBtn).toHaveAttribute('aria-current', 'page');
+		expect(collapsedApprovalsBtn).toHaveClass('bg-muted', 'font-medium', 'text-foreground');
+		expect(collapsedApprovalsBtn).not.toHaveClass('text-muted-foreground');
+		unmount();
+
+		// Switching to another admin section or project leaves Access Requests inactive.
+		window.localStorage.clear();
+		const { container: teamContainer, unmount: unmountTeam } = render(AppShell, {
+			props: {
+				...ownerProps,
+				title: 'Team & Developers',
+				activeAdminNav: 'team'
+			}
+		});
+		const teamSidebar = teamContainer.querySelector('[data-slot="desktop-sidebar"]') as HTMLElement;
+		const inactiveApprovals = within(teamSidebar).getByRole('button', { name: /Access Requests/i });
+		const activeTeam = within(teamSidebar).getByRole('button', { name: 'Team & Developers' });
+		expect(inactiveApprovals).not.toHaveAttribute('aria-current');
+		expect(inactiveApprovals).toHaveClass('text-muted-foreground');
+		expect(inactiveApprovals).not.toHaveClass('bg-muted');
+		expect(within(inactiveApprovals).getByText('3')).toHaveClass(
+			'bg-secondary',
+			'text-secondary-foreground'
+		);
+		expect(activeTeam).toHaveAttribute('aria-current', 'page');
+		expect(activeTeam).toHaveClass('bg-muted', 'font-medium', 'text-foreground');
+		unmountTeam();
+
+		const { container: projectContainer } = render(AppShell, {
+			props: {
+				...ownerProps,
+				title: 'Inventory System',
+				activeProjectId: 'p-1',
+				activeAdminNav: null
+			}
+		});
+		const projectSidebar = projectContainer.querySelector(
+			'[data-slot="desktop-sidebar"]'
+		) as HTMLElement;
+		expect(
+			within(projectSidebar).getByRole('button', { name: /Access Requests/i })
+		).not.toHaveAttribute('aria-current');
+		expect(
+			within(projectSidebar).getByRole('button', { name: 'Inventory System' })
+		).toHaveAttribute('aria-current', 'page');
+	});
 });

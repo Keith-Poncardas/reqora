@@ -70,3 +70,17 @@ Root cause: Exposing raw Markdown syntax with Write/Preview tabs and unexplained
 - **Tags:** bugfix, ui, typography, frontend
 
 Root cause: Hardcoding Tailwind truncate (white-space: nowrap) and fixed text-base on Home Workspace CardTitle clipped meaningful client project names on a single line. Fix: Added workspaceCardTitleClass(name) in projectName.ts with deterministic bold typography tiers (<=28 chars text-base, 29-55 chars text-sm wrapping freely, >55 chars text-[13px] line-clamp-3 + title tooltip) and min-w-0 break-words beside the shrink-0 Archived badge, while preserving CardDescription and compact sidebar/header truncation. Prevention: Reserve single-line truncate for dense chrome (sidebar/header), use length-adaptive bold multi-line wrapping with flex min-w-0 on primary identity cards, and always verify twMerge font-size override behavior with component tests.
+
+## FIX-009: Keep Invite CTA Labels Static and Wrap Card Headings Safely
+
+- **Date:** 2026-12-23
+- **Tags:** bugfix, ui, invite, frontend
+
+Root cause: Interpolating arbitrary-length preview.project_name into the fixed-height whitespace-nowrap shadcn-svelte Button on /invite/[token] caused long project titles to overflow horizontally outside both sides of the max-w-md button, even though the card heading already displayed the full title. Fix pattern: Keep CTA button labels static ('Request Access' / 'Submitting request…') while presenting the full project name in a break-words (max-w-full in flex columns) heading, and apply h-auto min-h-10 whitespace-normal py-2.5 text-center on full-width invite CTAs for narrow mobile screens. Prevention: Never interpolate unbounded user-authored names into fixed-height nowrap buttons; keep button copy concise and predictable, sync design-system.md alongside copy changes, and assert both static CTA text and tailwind-merge wrapping overrides in component tests.
+
+## FIX-010: Wire Every Union Branch of activeAdminNav in AppSidebar & Preserve Active Badge Contrast
+
+- **Date:** 2026-12-23
+- **Tags:** bugfix, ui, sidebar, frontend
+
+Root cause: /admin/approvals, WorkspaceChrome, and AppShell already passed activeAdminNav='approvals' into AppSidebar, and AppSidebar's Props union included 'approvals', but the Access Requests button omitted aria-current and conditional active classes (hardcoding inactive text-muted-foreground) unlike sibling Team & Developers and Audit Logs buttons. Fix pattern: Wire aria-current={activeAdminNav === 'approvals' ? 'page' : undefined} and the standard bg-muted font-medium text-foreground active toggle on Access Requests across expanded, collapsed rail, and mobile Sheet views, and switch the pending-count pill to border border-border bg-background text-foreground when active so it stays legible against Light Mode --muted (#f4f4f5 == --secondary). Prevention: Whenever a nav prop union includes a new section value, pair it with an AppShell test asserting aria-current='page' and mutual exclusivity for every union branch.

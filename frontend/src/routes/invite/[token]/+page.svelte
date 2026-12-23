@@ -338,7 +338,9 @@
 					>
 						<Archive class="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
 					</div>
-					<h1 class="mt-4 text-heading-lg text-foreground">{preview.project_name}</h1>
+					<h1 class="mt-4 max-w-full text-heading-lg break-words text-foreground">
+						{preview.project_name}
+					</h1>
 					<p class="mt-1.5 text-body-sm text-muted-foreground">
 						This project is archived and read-only, so it is no longer accepting new access
 						requests.
@@ -349,7 +351,9 @@
 				</div>
 			{:else if preview.viewer_state === 'unauthenticated'}
 				<div class="flex flex-col items-center text-center">
-					<h1 class="text-heading-lg text-foreground">Join {preview.project_name}</h1>
+					<h1 class="max-w-full text-heading-lg break-words text-foreground">
+						Join {preview.project_name}
+					</h1>
 					<p class="mt-1.5 text-body-sm text-muted-foreground">
 						Sign in with your Google account to request access to this Reqora project workspace.
 					</p>
@@ -357,7 +361,7 @@
 					<Button
 						href={googleStartHref}
 						size="lg"
-						class="mt-6 w-full"
+						class="mt-6 h-auto min-h-10 w-full whitespace-normal py-2.5 text-center"
 						onclick={(e: MouseEvent) => {
 							void handleInviteGoogleClick(e);
 						}}
@@ -412,7 +416,9 @@
 				<!-- Eligible authenticated visitor: Turnstile verification + Request Access CTA -->
 				<div class="space-y-5">
 					<div class="text-center">
-						<h1 class="text-heading-lg text-foreground">Request access to {preview.project_name}</h1>
+						<h1 class="text-heading-lg break-words text-foreground">
+							Request access to {preview.project_name}
+						</h1>
 						<p class="mt-1.5 text-body-sm text-muted-foreground">
 							Complete the verification check below to submit your request for approval.
 						</p>
@@ -460,11 +466,11 @@
 
 					<Button
 						size="lg"
-						class="w-full"
+						class="h-auto min-h-10 w-full whitespace-normal py-2.5 text-center"
 						disabled={!turnstileToken || submitting}
 						onclick={handleRequestAccess}
 					>
-						{submitting ? 'Submitting request…' : `Request Access to ${preview.project_name}`}
+						{submitting ? 'Submitting request…' : 'Request Access'}
 					</Button>
 				</div>
 			{/if}

@@ -145,7 +145,7 @@ describe('/invite/[token] onboarding page', () => {
 		render(InvitePage);
 
 		const submitBtn = await screen.findByRole('button', {
-			name: 'Request Access to Inventory System'
+			name: 'Request Access'
 		});
 		// Must stay disabled until Cloudflare Turnstile emits a verified token.
 		expect(submitBtn).toBeDisabled();
@@ -325,5 +325,89 @@ describe('/invite/[token] onboarding page', () => {
 			expect(screen.getByRole('heading', { name: 'Access Not Approved' })).toBeInTheDocument();
 		});
 		expect(mockGoto).not.toHaveBeenCalled();
+	});
+
+	it('uses static "Request Access" label and responsive wrapping for long project titles across invite states', async () => {
+		const longProjectName = 'Unilevel Membership & Direct-Selling E-Commerce Platform';
+		authStore.status = 'authenticated';
+		authStore.user = {
+			id: 'u-client',
+			email: 'sam@reqora.test',
+			full_name: 'Sam Client',
+			avatar_url: '',
+			global_role: 'client',
+			email_notifications_enabled: true,
+			created_at: '2026-12-22T00:00:00Z'
+		};
+		vi.spyOn(authStore, 'hydrateSession').mockResolvedValue('authenticated');
+		vi.spyOn(invitesStore, 'fetchInvitePreview').mockResolvedValue({
+			project_name: longProjectName,
+			project_archived: false,
+			turnstile_site_key: '1x00000000000000000000AA',
+			viewer_state: 'eligible',
+			project_id: null
+		});
+		(window as unknown as { turnstile?: unknown }).turnstile = {
+			render: () => 'widget-long',
+			reset: vi.fn(),
+			remove: vi.fn()
+		};
+
+		render(InvitePage);
+
+		const heading = await screen.findByRole('heading', {
+			name: `Request access to ${longProjectName}`
+		});
+		expect(heading).toHaveClass('break-words');
+
+		const submitBtn = screen.getByRole('button', { name: 'Request Access' });
+		expect(submitBtn.textContent?.trim()).toBe('Request Access');
+		expect(submitBtn.textContent).not.toContain(longProjectName);
+		expect(submitBtn).toHaveClass('h-auto', 'min-h-10', 'w-full', 'whitespace-normal', 'text-center');
+		expect(submitBtn).not.toHaveClass('whitespace-nowrap');
+		expect(submitBtn).not.toHaveClass('h-10');
+
+		cleanup();
+
+		// Unauthenticated state preserves full title in heading with break-words and safe CTA wrapping.
+		vi.spyOn(authStore, 'hydrateSession').mockResolvedValue('unauthenticated');
+		vi.spyOn(invitesStore, 'fetchInvitePreview').mockResolvedValue({
+			project_name: longProjectName,
+			project_archived: false,
+			turnstile_site_key: '1x00000000000000000000AA',
+			viewer_state: 'unauthenticated',
+			project_id: null
+		});
+
+		render(InvitePage);
+
+		const joinHeading = await screen.findByRole('heading', {
+			name: `Join ${longProjectName}`
+		});
+		expect(joinHeading).toHaveClass('break-words');
+
+		const googleCta = screen.getByRole('link', {
+			name: /continue with google to request access/i
+		});
+		expect(googleCta).toHaveClass('h-auto', 'min-h-10', 'w-full', 'whitespace-normal', 'text-center');
+		expect(googleCta).not.toHaveClass('whitespace-nowrap');
+
+		cleanup();
+
+		// Archived state heading wraps cleanly for long project names.
+		vi.spyOn(invitesStore, 'fetchInvitePreview').mockResolvedValue({
+			project_name: longProjectName,
+			project_archived: true,
+			turnstile_site_key: '1x00000000000000000000AA',
+			viewer_state: 'project_archived',
+			project_id: null
+		});
+
+		render(InvitePage);
+
+		const archivedHeading = await screen.findByRole('heading', {
+			name: longProjectName
+		});
+		expect(archivedHeading).toHaveClass('break-words');
 	});
 });

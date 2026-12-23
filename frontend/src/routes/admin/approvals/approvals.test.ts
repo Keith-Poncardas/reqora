@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/svelte';
+import { cleanup, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authStore } from '$lib/stores/auth.svelte';
@@ -97,5 +97,45 @@ describe('Cross-project Access Requests page (/admin/approvals)', () => {
 
 		await user.click(screen.getByRole('button', { name: 'Approve Sam Client' }));
 		expect(approveSpy).toHaveBeenCalledWith('proj-1', 'ar-1');
+	});
+
+	it('marks the Access Requests sidebar navigation item as active on /admin/approvals', async () => {
+		authStore.status = 'authenticated';
+		authStore.user = {
+			id: 'u-owner',
+			email: 'owner@reqora.test',
+			full_name: 'Sam Owner',
+			avatar_url: '',
+			global_role: 'owner',
+			email_notifications_enabled: true,
+			created_at: '2026-12-22T00:00:00Z'
+		};
+
+		vi.spyOn(invitesStore, 'loadPendingApprovals').mockImplementation(async () => {
+			invitesStore.pendingRequests = [PENDING_ITEM];
+			invitesStore.pendingCount = 1;
+			invitesStore.pendingLoaded = true;
+			return [PENDING_ITEM];
+		});
+
+		const { container } = render(ApprovalsPage);
+
+		await vi.waitFor(() => {
+			expect(screen.getByText('Sam Client')).toBeInTheDocument();
+		});
+
+		const desktopSidebar = container.querySelector('[data-slot="desktop-sidebar"]') as HTMLElement;
+		expect(desktopSidebar).not.toBeNull();
+
+		const approvalsNav = within(desktopSidebar).getByRole('button', { name: /Access Requests/i });
+		expect(approvalsNav).toHaveAttribute('aria-current', 'page');
+		expect(approvalsNav).toHaveClass('bg-muted', 'font-medium', 'text-foreground');
+
+		expect(
+			within(desktopSidebar).getByRole('button', { name: 'Team & Developers' })
+		).not.toHaveAttribute('aria-current');
+		expect(
+			within(desktopSidebar).getByRole('button', { name: 'Audit Logs' })
+		).not.toHaveAttribute('aria-current');
 	});
 });

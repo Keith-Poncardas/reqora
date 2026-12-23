@@ -119,7 +119,8 @@ test.describe('Multi-Project Lifecycle, Shareable Invites, Turnstile & Approval 
 			await expect(clientPage.getByTestId('mock-turnstile-verified')).toBeVisible();
 
 			const requestAccessBtn = clientPage.getByRole('button', {
-				name: `Request Access to ${projectName}`
+				name: 'Request Access',
+				exact: true
 			});
 			await expect(requestAccessBtn).toBeEnabled();
 			await requestAccessBtn.click();
