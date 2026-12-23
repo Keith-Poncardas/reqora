@@ -3,12 +3,12 @@
 # Development Roadmap
 
 - **Roadmap Status:** `approved` (v2)
-- **Progress:** 23/24 specifications implemented (96%)
+- **Progress:** 24/24 specifications implemented (100%)
 
 | Status | Count |
 |---|---:|
-| IMPLEMENTED | 23 |
-| IN PROGRESS | 1 |
+| IMPLEMENTED | 24 |
+| IN PROGRESS | 0 |
 | PLANNED | 0 |
 | BLOCKED | 0 |
 | SUPERSEDED | 0 |
@@ -50,11 +50,11 @@ FEATURES — Post-MVP Features & Enhancements  [STATUS: IMPLEMENTED]
     [IMPLEMENTED] FEAT-002 — Real-Time Notification Sounds for Group Chat and Notifications
     [IMPLEMENTED] FEAT-003 — Open-Source Project README & Local Setup Guide
 
-RELEASE-1 — Initial Release & Production Deployment  [STATUS: IN PROGRESS]
+RELEASE-1 — Initial Release & Production Deployment  [STATUS: IMPLEMENTED]
     [IMPLEMENTED] FEAT-004 — Initial Git Release & Repository Publishing
     [IMPLEMENTED] FEAT-005 — Production MCP Connections & Core Infrastructure Setup
     [IMPLEMENTED] FEAT-006 — Production Transactional SMTP & Deliverability Configuration
-    [IN PROGRESS] FEAT-007 — Production Deployment Cutover & End-to-End Verification
+    [IMPLEMENTED] FEAT-007 — Production Deployment Cutover & End-to-End Verification
 
 ```
 
@@ -249,7 +249,7 @@ RELEASE-1 — Initial Release & Production Deployment  [STATUS: IN PROGRESS]
 - **Depends on:** None
 - **Completed at:** `2026-12-22T17:31:05Z`
 
-### RELEASE-1 — Initial Release & Production Deployment (`IN PROGRESS`)
+### RELEASE-1 — Initial Release & Production Deployment (`IMPLEMENTED`)
 **Milestone:** v1.0.0 GitHub Release published and Reqora live in production on Vercel, Render, Neon PostgreSQL, Google OAuth 2.0, Cloudflare Turnstile, and Brevo Free SMTP
 
 #### `[IMPLEMENTED]` `[FEATURE]` FEAT-004: Initial Git Release & Repository Publishing
@@ -282,11 +282,12 @@ RELEASE-1 — Initial Release & Production Deployment  [STATUS: IN PROGRESS]
   - [x] Exclusive Google OAuth 2.0 scope is preserved (notifications and security alerts only; zero local password reset flows) and future custom-domain SPF/DKIM/DMARC steps are documented
   - [x] Live transactional email delivery succeeds and is confirmed in Brevo delivery logs and recipient inbox
 
-#### `[IN PROGRESS]` `[FEATURE]` FEAT-007: Production Deployment Cutover & End-to-End Verification
+#### `[IMPLEMENTED]` `[FEATURE]` FEAT-007: Production Deployment Cutover & End-to-End Verification
 - **Objective:** Align frontend/vercel.json rewrite target with the live Render URL, disable Render/Vercel git auto-deploy so GitHub Actions ci.yml gates every release, configure production and db-backup.yml GitHub Actions secrets, run the gated production deployment, and verify live end-to-end flows.
 - **Depends on:** FEAT-006
+- **Completed at:** `2026-12-22T19:38:46Z`
 - **Acceptance Criteria:**
-  - [ ] frontend/vercel.json /api/* rewrite points to the live production Render backend URL and Render/Vercel git auto-deploy is disabled in favor of GitHub Actions ci.yml
-  - [ ] All required GitHub Actions secrets for ci.yml deploy and db-backup.yml (30-day encrypted artifact retention) are configured and gated deploy succeeds
-  - [ ] Production smoke tests pass: /api/healthz 200 OK, Google OAuth login & Owner bootstrap (poncardask03@gmail.com), Turnstile invite flow, live WebSocket Kanban/chat sync, and Brevo SMTP notification delivery
-  - [ ] Manual workflow_dispatch run of db-backup.yml succeeds and produces a verified encrypted .dump.age + .sha256 artifact
+  - [x] frontend/vercel.json /api/* rewrite points to the live production Render backend URL and Render/Vercel git auto-deploy is disabled in favor of GitHub Actions ci.yml
+  - [x] All required GitHub Actions secrets for ci.yml deploy and db-backup.yml (30-day encrypted artifact retention) are configured and gated deploy succeeds
+  - [x] Production smoke tests pass: /api/healthz 200 OK, Google OAuth login & Owner bootstrap (poncardask03@gmail.com), Turnstile invite flow, live WebSocket Kanban/chat sync, and Brevo SMTP notification delivery
+  - [x] Manual workflow_dispatch run of db-backup.yml succeeds and produces a verified encrypted .dump.age + .sha256 artifact

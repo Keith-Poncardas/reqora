@@ -617,7 +617,7 @@ phases:
   milestone: v1.0.0 GitHub Release published and Reqora live in production on Vercel,
     Render, Neon PostgreSQL, Google OAuth 2.0, Cloudflare Turnstile, and Brevo Free
     SMTP
-  status: IN PROGRESS
+  status: IMPLEMENTED
   specs:
   - id: FEAT-004
     kind: feature
@@ -697,7 +697,7 @@ phases:
       production deployment, and verify live end-to-end flows.
     depends_on:
     - FEAT-006
-    status: IN PROGRESS
+    status: IMPLEMENTED
     acceptance_criteria:
     - frontend/vercel.json /api/* rewrite points to the live production Render backend
       URL and Render/Vercel git auto-deploy is disabled in favor of GitHub Actions
@@ -710,3 +710,4 @@ phases:
     - Manual workflow_dispatch run of db-backup.yml succeeds and produces a verified
       encrypted .dump.age + .sha256 artifact
     started_at: '2026-12-22T19:16:26Z'
+    completed_at: '2026-12-22T19:38:46Z'
