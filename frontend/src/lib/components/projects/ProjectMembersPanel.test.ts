@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { invitesStore } from '$lib/stores/invites.svelte';
 import { projectsStore } from '$lib/stores/projects.svelte';
+import { realtimeStore, type WSEventListener } from '$lib/stores/realtime.svelte';
 import type { PlatformUser, Project, ProjectMember } from '$lib/types/domain';
 import ProjectMembersPanel from './ProjectMembersPanel.svelte';
 
@@ -133,5 +134,68 @@ describe('ProjectMembersPanel', () => {
 			expect(screen.getByText(/unarchive this project to assign developers/i)).toBeInTheDocument();
 			expect(screen.getByRole('button', { name: 'Remove Sam Client' })).toBeDisabled();
 		});
+	});
+
+	it('refreshes the member roster live when another admin approves a client on this project', async () => {
+		const listeners = new Map<string, Set<WSEventListener>>();
+		vi.spyOn(realtimeStore, 'onEvent').mockImplementation((eventType, listener) => {
+			let set = listeners.get(eventType);
+			if (!set) {
+				set = new Set();
+				listeners.set(eventType, set);
+			}
+			set.add(listener);
+			return () => {
+				set?.delete(listener);
+			};
+		});
+
+		const newlyApprovedMember: ProjectMember = {
+			id: 'pm-client-2',
+			project_id: ACTIVE_PROJECT.id,
+			user_id: 'u-client-2',
+			email: 'pat@reqora.test',
+			full_name: 'Pat Approved',
+			avatar_url: '',
+			role: 'client',
+			global_role: 'client',
+			joined_at: '2026-12-23T05:10:00Z'
+		};
+
+		vi.spyOn(invitesStore, 'fetchProjectAccessRequests').mockResolvedValue([]);
+		vi.spyOn(projectsStore, 'fetchMembers')
+			.mockResolvedValueOnce(INITIAL_MEMBERS)
+			.mockResolvedValueOnce([...INITIAL_MEMBERS, newlyApprovedMember]);
+		vi.spyOn(projectsStore, 'fetchPlatformUsers').mockResolvedValue(GLOBAL_DEVS);
+		const onMembershipChanged = vi.fn();
+
+		render(ProjectMembersPanel, {
+			props: { project: ACTIVE_PROJECT, isOwner: true, onMembershipChanged }
+		});
+
+		await vi.waitFor(() => {
+			expect(screen.getByText('Sam Client')).toBeInTheDocument();
+		});
+
+		for (const fn of listeners.get('access_request.updated') ?? []) {
+			fn({
+				type: 'access_request.updated',
+				project_id: ACTIVE_PROJECT.id,
+				timestamp: '2026-12-23T05:10:00Z',
+				payload: {
+					request_id: 'ar-2',
+					project_id: ACTIVE_PROJECT.id,
+					project_name: ACTIVE_PROJECT.name,
+					user_id: 'u-client-2',
+					status: 'approved',
+					reviewed_by: 'u-dev'
+				}
+			});
+		}
+
+		await vi.waitFor(() => {
+			expect(screen.getByText('Pat Approved')).toBeInTheDocument();
+		});
+		expect(onMembershipChanged).toHaveBeenCalledTimes(1);
 	});
 });

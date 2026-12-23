@@ -21,6 +21,7 @@
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import { authStore } from '$lib/stores/auth.svelte';
 	import { invitesStore } from '$lib/stores/invites.svelte';
+	import { projectsStore } from '$lib/stores/projects.svelte';
 	import type { AccessRequest } from '$lib/types/domain';
 
 	let busyRequestId = $state<string | null>(null);
@@ -67,6 +68,7 @@
 		busyRequestId = item.id;
 		try {
 			await invitesStore.approveAccessRequest(item.project_id, item.id);
+			void projectsStore.loadProjects({ force: true }).catch(() => {});
 			toast.success(`${item.full_name} approved for ${item.project_name}.`);
 		} catch (err) {
 			toast.error(

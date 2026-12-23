@@ -1,10 +1,10 @@
 ---
 artifact: design-system
 status: approved
-version: 5
-updated_at: '2026-12-22T15:50:59Z'
+version: 6
+updated_at: '2026-12-23T05:04:59Z'
 upstream_hashes:
-  project_context: f6f394002d4a20803a802cc82145828b65f346b1dfb50c5289a1573bb15d2d2c
+  project_context: 4f67de487e76345cb3affb7b854a8a3aaa74069ad9e595315e57d471212d5672
 ---
 
 # UI/UX Design System — Reqora

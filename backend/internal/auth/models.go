@@ -35,21 +35,55 @@ const (
 	maxAvatarURLLength = 2048
 	// maxNextPathLength caps post-login redirect paths to prevent abuse.
 	maxNextPathLength = 512
+	// maxOnboardingStepLength matches chk_users_onboarding_current_step in PostgreSQL.
+	maxOnboardingStepLength = 64
+	// DefaultOnboardingTourVersion is the initial client guided onboarding version.
+	DefaultOnboardingTourVersion int16 = 1
+)
+
+// OnboardingStatus represents a client's persisted guided onboarding progress
+// matching PostgreSQL's chk_users_onboarding_status constraint.
+type OnboardingStatus string
+
+const (
+	// OnboardingNotStarted indicates a newly registered client has not started the tour.
+	OnboardingNotStarted OnboardingStatus = "not_started"
+	// OnboardingInProgress indicates a client is partway through the required steps.
+	OnboardingInProgress OnboardingStatus = "in_progress"
+	// OnboardingCompleted indicates the client finished all required steps (or was grandfathered).
+	OnboardingCompleted OnboardingStatus = "completed"
 )
 
 // Sentinel errors returned by auth repository, OIDC verification, and service
 // operations so handlers map failures to safe client responses.
 var (
-	ErrSessionNotFound    = errors.New("session not found or expired")
-	ErrEmailConflict      = errors.New("email already associated with another account")
-	ErrOAuthNotConfigured = errors.New("google oauth credentials are not configured")
-	ErrInvalidIdentity    = errors.New("invalid google identity claims")
-	ErrInvalidOAuthTx     = errors.New("invalid or expired oauth transaction")
-	ErrInvalidOIDCToken   = errors.New("invalid google id token")
-	ErrOIDCExchangeFailed = errors.New("google token exchange failed")
-	ErrEmailNotVerified   = errors.New("google account email is not verified")
-	ErrUserNotFound       = errors.New("user not found")
+	ErrSessionNotFound         = errors.New("session not found or expired")
+	ErrEmailConflict           = errors.New("email already associated with another account")
+	ErrOAuthNotConfigured      = errors.New("google oauth credentials are not configured")
+	ErrInvalidIdentity         = errors.New("invalid google identity claims")
+	ErrInvalidOAuthTx          = errors.New("invalid or expired oauth transaction")
+	ErrInvalidOIDCToken        = errors.New("invalid google id token")
+	ErrOIDCExchangeFailed      = errors.New("google token exchange failed")
+	ErrEmailNotVerified        = errors.New("google account email is not verified")
+	ErrUserNotFound            = errors.New("user not found")
+	ErrInvalidOnboardingUpdate = errors.New("invalid onboarding update payload")
+	ErrOnboardingForbidden     = errors.New("client onboarding is restricted to client accounts")
 )
+
+// UserOnboarding captures a user's persisted guided onboarding state.
+type UserOnboarding struct {
+	Status      OnboardingStatus
+	CurrentStep *string
+	TourVersion int16
+	CompletedAt *time.Time
+}
+
+// UpdateOnboardingParams holds validated fields for PATCH /api/users/me/onboarding.
+type UpdateOnboardingParams struct {
+	Status      OnboardingStatus
+	CurrentStep *string
+	TourVersion int16
+}
 
 // User represents a row in the users table backed exclusively by Google OAuth.
 type User struct {
@@ -60,6 +94,7 @@ type User struct {
 	AvatarURL                 string
 	GlobalRole                GlobalRole
 	EmailNotificationsEnabled bool
+	Onboarding                UserOnboarding
 	LastLoginAt               *time.Time
 	CreatedAt                 time.Time
 	UpdatedAt                 time.Time
@@ -94,18 +129,28 @@ type GoogleIdentity struct {
 	AvatarURL string
 }
 
+// UserOnboardingDTO is the sanitized JSON representation of a user's guided
+// onboarding state returned inside UserDTO.
+type UserOnboardingDTO struct {
+	Status      OnboardingStatus `json:"status"`
+	CurrentStep *string          `json:"current_step"`
+	TourVersion int16            `json:"tour_version"`
+	CompletedAt *time.Time       `json:"completed_at"`
+}
+
 // UserDTO is the sanitized JSON representation of a User returned by
-// /api/auth/me and /api/users/me/settings. It intentionally omits google_sub
-// and any session or CSRF digests.
+// /api/auth/me, /api/users/me/settings, and /api/users/me/onboarding. It
+// intentionally omits google_sub and any session or CSRF digests.
 type UserDTO struct {
-	ID                        string     `json:"id"`
-	Email                     string     `json:"email"`
-	FullName                  string     `json:"full_name"`
-	AvatarURL                 string     `json:"avatar_url"`
-	GlobalRole                GlobalRole `json:"global_role"`
-	EmailNotificationsEnabled bool       `json:"email_notifications_enabled"`
-	LastLoginAt               *time.Time `json:"last_login_at,omitempty"`
-	CreatedAt                 time.Time  `json:"created_at"`
+	ID                        string            `json:"id"`
+	Email                     string            `json:"email"`
+	FullName                  string            `json:"full_name"`
+	AvatarURL                 string            `json:"avatar_url"`
+	GlobalRole                GlobalRole        `json:"global_role"`
+	EmailNotificationsEnabled bool              `json:"email_notifications_enabled"`
+	Onboarding                UserOnboardingDTO `json:"onboarding"`
+	LastLoginAt               *time.Time        `json:"last_login_at,omitempty"`
+	CreatedAt                 time.Time         `json:"created_at"`
 }
 
 // ToDTO converts a domain User into its client-safe JSON representation.
@@ -115,6 +160,24 @@ func (u User) ToDTO() UserDTO {
 		utc := u.LastLoginAt.UTC()
 		lastLogin = &utc
 	}
+	status := u.Onboarding.Status
+	if status == "" {
+		status = OnboardingNotStarted
+	}
+	tourVersion := u.Onboarding.TourVersion
+	if tourVersion < 1 {
+		tourVersion = DefaultOnboardingTourVersion
+	}
+	var currentStep *string
+	if u.Onboarding.CurrentStep != nil && *u.Onboarding.CurrentStep != "" {
+		stepCopy := *u.Onboarding.CurrentStep
+		currentStep = &stepCopy
+	}
+	var completedAt *time.Time
+	if u.Onboarding.CompletedAt != nil {
+		utc := u.Onboarding.CompletedAt.UTC()
+		completedAt = &utc
+	}
 	return UserDTO{
 		ID:                        u.ID.String(),
 		Email:                     u.Email,
@@ -122,9 +185,32 @@ func (u User) ToDTO() UserDTO {
 		AvatarURL:                 u.AvatarURL,
 		GlobalRole:                u.GlobalRole,
 		EmailNotificationsEnabled: u.EmailNotificationsEnabled,
-		LastLoginAt:               lastLogin,
-		CreatedAt:                 u.CreatedAt.UTC(),
+		Onboarding: UserOnboardingDTO{
+			Status:      status,
+			CurrentStep: currentStep,
+			TourVersion: tourVersion,
+			CompletedAt: completedAt,
+		},
+		LastLoginAt: lastLogin,
+		CreatedAt:   u.CreatedAt.UTC(),
 	}
+}
+
+// ValidateOnboardingStepID reports whether step is a valid snake_case
+// onboarding step identifier matching chk_users_onboarding_current_step.
+func ValidateOnboardingStepID(step string) bool {
+	if len(step) == 0 || len(step) > maxOnboardingStepLength {
+		return false
+	}
+	for i := 0; i < len(step); i++ {
+		c := step[i]
+		isLower := c >= 'a' && c <= 'z'
+		isDigit := c >= '0' && c <= '9'
+		if !isLower && !isDigit && c != '_' {
+			return false
+		}
+	}
+	return true
 }
 
 // SanitizeNextPath validates an optional post-login redirect target and

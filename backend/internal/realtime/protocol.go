@@ -23,7 +23,10 @@ const (
 	TypePong                 = "pong"
 	TypeProjectSubscribed    = "project.subscribed"
 	TypeProjectUnsubscribed  = "project.unsubscribed"
+	TypeProjectAccessGranted = "project.access_granted"
 	TypeProjectAccessRevoked = "project.access_revoked"
+	TypeAccessRequestCreated = "access_request.created"
+	TypeAccessRequestUpdated = "access_request.updated"
 	TypeError                = "error"
 
 	// Server -> Client live Kanban & per-request comment events (P4-S1).
@@ -98,6 +101,27 @@ type PongPayload struct {
 // ProjectRoomPayload identifies a project room for subscribed/unsubscribed/revoked frames.
 type ProjectRoomPayload struct {
 	ProjectID string `json:"project_id"`
+}
+
+// ProjectAccessGrantedPayload notifies a newly approved client over WebSocket
+// that they now have active membership in project_id so their dashboard and
+// sidebar refresh immediately without a full-page reload.
+type ProjectAccessGrantedPayload struct {
+	ProjectID   string `json:"project_id"`
+	ProjectName string `json:"project_name"`
+	RequestID   string `json:"request_id"`
+}
+
+// AccessRequestSyncPayload notifies Owners, assigned Developers, and (on
+// decline) the requesting client when a project access request is created or
+// reviewed so pending queues, badges, and member rosters stay synchronized.
+type AccessRequestSyncPayload struct {
+	RequestID   string  `json:"request_id"`
+	ProjectID   string  `json:"project_id"`
+	ProjectName string  `json:"project_name"`
+	UserID      string  `json:"user_id"`
+	Status      string  `json:"status"`
+	ReviewedBy  *string `json:"reviewed_by,omitempty"`
 }
 
 // RequestBroadcastDTO is the viewer-neutral JSON representation of a client

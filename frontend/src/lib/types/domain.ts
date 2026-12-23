@@ -67,10 +67,21 @@ export interface ShellUserSummary {
 /** Authentication hydration lifecycle state for the Reqora SPA. */
 export type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated' | 'error';
 
+/** Persisted client guided onboarding lifecycle status matching PostgreSQL enums. */
+export type OnboardingStatus = 'not_started' | 'in_progress' | 'completed';
+
+/** Persisted client guided onboarding state returned inside AuthenticatedUser. */
+export interface UserOnboarding {
+	status: OnboardingStatus;
+	current_step: string | null;
+	tour_version: number;
+	completed_at: string | null;
+}
+
 /**
- * Sanitized authenticated user profile returned by `GET /api/auth/me` and
- * `PATCH /api/users/me/settings`. Intentionally omits google_sub, password
- * fields, and custom avatar upload metadata.
+ * Sanitized authenticated user profile returned by `GET /api/auth/me`,
+ * `PATCH /api/users/me/settings`, and `PATCH /api/users/me/onboarding`.
+ * Intentionally omits google_sub, password fields, and custom avatar upload metadata.
  */
 export interface AuthenticatedUser {
 	id: string;
@@ -79,6 +90,7 @@ export interface AuthenticatedUser {
 	avatar_url: string;
 	global_role: UserRole;
 	email_notifications_enabled: boolean;
+	onboarding?: UserOnboarding;
 	last_login_at?: string | null;
 	created_at: string;
 }
@@ -96,6 +108,18 @@ export interface UpdateUserSettingsRequest {
 
 /** Payload returned by `PATCH /api/users/me/settings`. */
 export interface UpdateUserSettingsResponse {
+	user: AuthenticatedUser;
+}
+
+/** Strict payload accepted by `PATCH /api/users/me/onboarding`. */
+export interface UpdateOnboardingRequest {
+	status: 'in_progress' | 'completed';
+	current_step?: string | null;
+	tour_version?: number;
+}
+
+/** Payload returned by `PATCH /api/users/me/onboarding`. */
+export interface UpdateOnboardingResponse {
 	user: AuthenticatedUser;
 }
 
@@ -685,6 +709,23 @@ export interface WSNotificationReadPayload {
 export interface WSNotificationReadAllPayload {
 	read_at: string;
 	unread_count: number;
+}
+
+/** Payload for `project.access_granted` WS events pushed to a newly approved client. */
+export interface WSProjectAccessGrantedPayload {
+	project_id: string;
+	project_name: string;
+	request_id: string;
+}
+
+/** Payload for `access_request.created` and `access_request.updated` WS sync events. */
+export interface WSAccessRequestSyncPayload {
+	request_id: string;
+	project_id: string;
+	project_name: string;
+	user_id: string;
+	status: AccessRequestStatus;
+	reviewed_by?: string | null;
 }
 
 /** Single immutable audit_logs entry returned by Owner-only `GET /api/admin/audit-logs`. */

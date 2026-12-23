@@ -118,4 +118,36 @@ describe('invitesStore', () => {
 		expect(invitesStore.pendingCount).toBe(0);
 		expect(invitesStore.pendingRequests).toHaveLength(0);
 	});
+
+	it('bypasses pendingLoaded cache on force refresh and ignores stale out-of-order responses', async () => {
+		let resolveStale!: (res: Response) => void;
+		let resolveFresh!: (res: Response) => void;
+		const fetchMock = vi
+			.fn<typeof fetch>()
+			.mockImplementationOnce(
+				() =>
+					new Promise<Response>((resolve) => {
+						resolveStale = resolve;
+					})
+			)
+			.mockImplementationOnce(
+				() =>
+					new Promise<Response>((resolve) => {
+						resolveFresh = resolve;
+					})
+			);
+
+		const staleLoad = invitesStore.loadPendingApprovals({ fetchImpl: fetchMock });
+		const freshLoad = invitesStore.loadPendingApprovals({ force: true, fetchImpl: fetchMock });
+
+		resolveFresh(jsonResponse({ access_requests: [SAMPLE_REQUEST], total_count: 1 }));
+		await freshLoad;
+		expect(invitesStore.pendingCount).toBe(1);
+		expect(invitesStore.pendingRequests.map((r) => r.id)).toEqual(['ar-1']);
+
+		resolveStale(jsonResponse({ access_requests: [], total_count: 0 }));
+		await staleLoad;
+		expect(invitesStore.pendingCount).toBe(1);
+		expect(invitesStore.pendingRequests.map((r) => r.id)).toEqual(['ar-1']);
+	});
 });

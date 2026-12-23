@@ -81,6 +81,8 @@
 		user?: ShellUserSummary | null;
 		/** Callback invoked when opening User Settings from the sidebar footer. */
 		onOpenSettings?: () => void;
+		/** Client-only callback invoked when clicking Guided Tour in the sidebar account menu. */
+		onReplayTour?: () => void;
 		/** Callback invoked when clicking Sign Out. */
 		onSignOut?: () => void;
 		/** Main workspace content snippet. */
@@ -111,6 +113,7 @@
 		onPrimaryAction,
 		user = null,
 		onOpenSettings,
+		onReplayTour,
 		onSignOut,
 		children
 	}: Props = $props();
@@ -177,6 +180,7 @@
 			{onOpenAuditLogs}
 			{user}
 			{onOpenSettings}
+			{onReplayTour}
 			{onSignOut}
 		/>
 	</aside>
@@ -217,6 +221,12 @@
 					? () => {
 							mobileNavOpen = false;
 							onOpenSettings();
+						}
+					: undefined}
+				onReplayTour={onReplayTour
+					? () => {
+							mobileNavOpen = false;
+							onReplayTour();
 						}
 					: undefined}
 				onSignOut={onSignOut

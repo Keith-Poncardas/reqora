@@ -5,6 +5,7 @@
 	import AuthGuard from '$lib/components/auth/AuthGuard.svelte';
 	import AppShell from '$lib/components/layout/AppShell.svelte';
 	import NotificationBellPopover from '$lib/components/notifications/NotificationBellPopover.svelte';
+	import OnboardingTour from '$lib/components/onboarding/OnboardingTour.svelte';
 	import CreateProjectDialog from '$lib/components/projects/CreateProjectDialog.svelte';
 	import UserSettingsDialog from '$lib/components/settings/UserSettingsDialog.svelte';
 	import { authStore, toShellUserSummary } from '$lib/stores/auth.svelte';
@@ -13,6 +14,7 @@
 	import { commentsStore } from '$lib/stores/comments.svelte';
 	import { invitesStore } from '$lib/stores/invites.svelte';
 	import { notificationsStore } from '$lib/stores/notifications.svelte';
+	import { onboardingStore } from '$lib/stores/onboarding.svelte';
 	import { projectsStore } from '$lib/stores/projects.svelte';
 	import { realtimeStore } from '$lib/stores/realtime.svelte';
 	import { requestsStore } from '$lib/stores/requests.svelte';
@@ -74,10 +76,22 @@
 
 	const shellUser = $derived(toShellUserSummary(authStore.user));
 	const isOwner = $derived(authStore.user?.global_role === 'owner');
+	const isClient = $derived(authStore.user?.global_role === 'client');
 	const canManageApprovals = $derived(
 		authStore.user?.global_role === 'owner' || authStore.user?.global_role === 'developer'
 	);
 	const sidebarProjects = $derived(projectsStore.projects.map(toSidebarProjectItem));
+
+	/** Registers WorkspaceChrome Settings dialog bridge with the onboarding tour store. */
+	$effect(() => {
+		return untrack(() =>
+			onboardingStore.registerChromeBridge({
+				setSettingsOpen: (open) => {
+					settingsOpen = open;
+				}
+			})
+		);
+	});
 
 	/** Hydrates the user's authorized project switcher list once authenticated. */
 	$effect(() => {
@@ -146,12 +160,6 @@
 				// Best-effort initial unread count hydration.
 			});
 			return notificationsStore.onIncoming((item, { suppressToast }) => {
-				if (item.type === 'access_requested' && canManageApprovals) {
-					void invitesStore.loadPendingApprovals().catch(() => {});
-				}
-				if (item.type === 'access_approved' || item.type === 'member_removed') {
-					void projectsStore.loadProjects().catch(() => {});
-				}
 				if (!suppressToast) {
 					const canOpen =
 						(item.entity_type === 'request' && Boolean(item.project_id && item.entity_id)) ||
@@ -193,7 +201,7 @@
 		}
 		if (item.type === 'access_approved' && item.project_id) {
 			try {
-				await projectsStore.loadProjects();
+				await projectsStore.loadProjects({ force: true });
 			} catch {
 				// Proceed to project route even if sidebar refresh fails transiently.
 			}
@@ -206,7 +214,7 @@
 		}
 		if (item.type === 'member_removed') {
 			try {
-				await projectsStore.loadProjects();
+				await projectsStore.loadProjects({ force: true });
 			} catch {
 				// Ignore transient refresh failures.
 			}
@@ -224,11 +232,32 @@
 		void goto(`/projects/${encodeURIComponent(project.id)}`);
 	}
 
+	/**
+	 * Starts a non-destructive manual Replay of the client guided tour on the
+	 * active project, or navigates to the client's first active approved project.
+	 */
+	async function handleReplayTour(): Promise<void> {
+		if (!isClient) return;
+		settingsOpen = false;
+		if (activeProjectId && !archived) {
+			onboardingStore.startReplay(activeProjectId);
+			return;
+		}
+		const firstActive = projectsStore.projects.find((p) => p.archived_at === null);
+		if (firstActive) {
+			onboardingStore.queueReplay();
+			await goto(`/projects/${encodeURIComponent(firstActive.id)}`);
+			return;
+		}
+		toast.info('Open an active approved project to replay the guided tour.');
+	}
+
 	/** Signs out the active user session, disconnects WebSocket, resets caches, and routes to /login. */
 	async function handleSignOut(): Promise<void> {
 		try {
 			realtimeStore.disconnect();
 			await authStore.signOut();
+			onboardingStore.resetForTests();
 			projectsStore.resetForTests();
 			invitesStore.resetForTests();
 			requestsStore.resetForTests();
@@ -268,6 +297,7 @@
 			{onPrimaryAction}
 			user={shellUser}
 			onOpenSettings={() => (settingsOpen = true)}
+			onReplayTour={isClient ? () => void handleReplayTour() : undefined}
 			onSignOut={() => {
 				void handleSignOut();
 			}}
@@ -278,10 +308,16 @@
 			{@render children?.()}
 		</AppShell>
 
-		<UserSettingsDialog bind:open={settingsOpen} user={authStore.user} />
+		<UserSettingsDialog
+			bind:open={settingsOpen}
+			user={authStore.user}
+			onReplayTour={isClient ? () => void handleReplayTour() : undefined}
+		/>
 
 		{#if isOwner}
 			<CreateProjectDialog bind:open={createProjectOpen} onCreated={handleProjectCreated} />
 		{/if}
+
+		<OnboardingTour />
 	{/if}
 </AuthGuard>

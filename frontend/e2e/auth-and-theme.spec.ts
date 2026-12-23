@@ -89,4 +89,62 @@ test.describe('Authentication, Exclusive Google OAuth UI & Theme Persistence', (
 
 		assertNoRuntimeErrors();
 	});
+
+	test('automatically wakes a simulated sleeping backend on initial load and enters workspace without manual clicks', async ({
+		context,
+		page
+	}) => {
+		const assertNoRuntimeErrors = attachRuntimeGuards(page);
+
+		await loginViaStub(context, {
+			google_sub: E2E_OWNER_SUB,
+			email: E2E_OWNER_EMAIL,
+			full_name: 'Reqora Owner'
+		});
+
+		let authAttempts = 0;
+		let healthAttempts = 0;
+
+		await page.route('**/api/auth/me', async (route) => {
+			authAttempts++;
+			if (authAttempts === 1) {
+				await route.fulfill({
+					status: 503,
+					contentType: 'application/json',
+					body: JSON.stringify({
+						error: { code: 'service_unavailable', message: 'Service unavailable.' }
+					})
+				});
+				return;
+			}
+			await route.continue();
+		});
+
+		await page.route('**/api/healthz', async (route) => {
+			healthAttempts++;
+			if (healthAttempts === 1) {
+				await route.fulfill({
+					status: 503,
+					contentType: 'application/json',
+					body: JSON.stringify({ status: 'degraded', database: 'unavailable' })
+				});
+				return;
+			}
+			await route.continue();
+		});
+
+		await page.goto('/');
+
+		// Displays calm jargon-free automatic waking loader first.
+		await expect(page.getByText('Preparing your workspace…')).toBeVisible();
+
+		// Automatically proceeds into the authenticated workspace once /api/healthz returns 200 OK.
+		await expect(page.locator('[data-slot="sidebar-user-menu-trigger"]')).toBeVisible({
+			timeout: 15000
+		});
+		expect(authAttempts).toBeGreaterThanOrEqual(2);
+		expect(healthAttempts).toBeGreaterThanOrEqual(2);
+
+		assertNoRuntimeErrors();
+	});
 });

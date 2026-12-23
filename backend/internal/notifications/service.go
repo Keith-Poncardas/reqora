@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	stdmail "net/mail"
 	"strings"
 	"time"
 
@@ -139,6 +140,67 @@ func (s *Service) ClaimEmailDebounce(ctx context.Context, userID uuid.UUID, scop
 	return s.repo.ClaimEmailDebounce(ctx, userID, scopeKey, window, s.now().UTC())
 }
 
+// TestEmailResult summarizes a synchronous Owner-initiated transactional email
+// delivery check executed via POST /api/admin/email/test.
+type TestEmailResult struct {
+	Delivered  bool   `json:"delivered"`
+	Transport  string `json:"transport"`
+	Recipient  string `json:"recipient"`
+	DurationMS int64  `json:"duration_ms"`
+}
+
+// SendTestEmail renders a verification email and sends it synchronously using
+// the active email transport (Gmail REST API or SMTP) so Owners can verify
+// actual end-to-end delivery directly from the deployed runtime.
+func (s *Service) SendTestEmail(ctx context.Context, actorName, rawRecipient string) (TestEmailResult, error) {
+	recipient := strings.TrimSpace(rawRecipient)
+	if recipient == "" || strings.ContainsAny(recipient, "\r\n") {
+		return TestEmailResult{}, ValidationError{Message: "A valid recipient email address is required."}
+	}
+	parsed, err := stdmail.ParseAddress(recipient)
+	if err != nil || strings.TrimSpace(parsed.Address) == "" || parsed.Address != recipient {
+		return TestEmailResult{}, ValidationError{Message: "A valid recipient email address is required."}
+	}
+
+	if s.mailer == nil || !s.mailer.Enabled() {
+		return TestEmailResult{
+			Delivered: false,
+			Transport: "noop",
+			Recipient: recipient,
+		}, mailer.ErrMailerDisabled
+	}
+
+	triggeredBy := fallbackActorName(actorName)
+	now := s.now().UTC()
+	msg := RenderTransactionalEmail(
+		recipient,
+		"[Reqora] Transactional Email Verification Test",
+		"admin_email_test",
+		emailTemplateData{
+			RecipientName: triggeredBy,
+			Heading:       "Transactional email delivery is working",
+			Summary:       fmt.Sprintf("This live test email was triggered by %s at %s via the %s transport.", triggeredBy, now.Format(time.RFC3339), s.mailer.TransportName()),
+			DetailLabel:   "Delivery Transport",
+			DetailText:    fmt.Sprintf("Transport: %s\nTimestamp (UTC): %s", s.mailer.TransportName(), now.Format(time.RFC3339)),
+			ActionLabel:   "Open Reqora",
+			ActionURL:     BuildDeepLink(s.appPublicURL, "/", nil),
+			SettingsURL:   BuildDeepLink(s.appPublicURL, "/", nil),
+		},
+	)
+
+	res, sendErr := s.mailer.SendDirect(ctx, msg)
+	out := TestEmailResult{
+		Delivered:  sendErr == nil,
+		Transport:  res.Transport,
+		Recipient:  recipient,
+		DurationMS: res.Duration.Milliseconds(),
+	}
+	if sendErr != nil {
+		return out, sendErr
+	}
+	return out, nil
+}
+
 // SecurityAlertInput carries sanitized suspicious-activity spike details used
 // to notify platform Owners via in-app notification + rate-limited SMTP email.
 type SecurityAlertInput struct {
@@ -239,7 +301,7 @@ func (s *Service) NotifySecurityAlert(ctx context.Context, in SecurityAlertInput
 		}
 
 		if s.mailer != nil && s.mailer.Enabled() && strings.TrimSpace(owner.Email) != "" {
-			s.mailer.Enqueue(RenderTransactionalEmail(
+			enqueued := s.mailer.Enqueue(RenderTransactionalEmail(
 				owner.Email,
 				fmt.Sprintf("[Reqora Security Alert] %s", categoryLabel),
 				string(TypeSecurityAlert),
@@ -254,6 +316,13 @@ func (s *Service) NotifySecurityAlert(ctx context.Context, in SecurityAlertInput
 					SettingsURL:   BuildDeepLink(s.appPublicURL, "/", nil),
 				},
 			))
+			if !enqueued && s.logger != nil {
+				s.logger.Warn("security alert email enqueue rejected",
+					"category", string(TypeSecurityAlert),
+					"transport", s.mailer.TransportName(),
+					"recipient_domain", mailer.RecipientDomain(owner.Email),
+				)
+			}
 		}
 
 		notified++
@@ -762,20 +831,40 @@ func (s *Service) dispatchToRecipients(ctx context.Context, recipients []Recipie
 
 // maybeEnqueueEmail enforces the recipient's mute toggle, online presence check
 // (for debounced chat/comment events), and atomic PostgreSQL debounce claim
-// before placing an email onto the non-blocking AsyncMailer queue.
+// before placing an email onto the non-blocking AsyncMailer queue. If enqueueing
+// is rejected, any newly claimed debounce slot is released cleanly.
 func (s *Service) maybeEnqueueEmail(ctx context.Context, rec Recipient, spec dispatchSpec, now time.Time) {
 	if spec.EmailMode == emailModeNone || spec.BuildEmail == nil {
 		return
 	}
 	if s.mailer == nil || !s.mailer.Enabled() {
+		if s.logger != nil {
+			s.logger.Debug("skipping notification email because mailer is disabled",
+				"category", string(spec.Type),
+				"recipient_domain", mailer.RecipientDomain(rec.Email),
+			)
+		}
 		return
 	}
 	if !rec.EmailNotificationsEnabled || strings.TrimSpace(rec.Email) == "" {
+		if s.logger != nil {
+			s.logger.Debug("skipping notification email due to user preference or missing email",
+				"category", string(spec.Type),
+				"email_notifications_enabled", rec.EmailNotificationsEnabled,
+			)
+		}
 		return
 	}
 
+	claimedDebounce := false
 	if spec.EmailMode == emailModeDebouncedOffline {
 		if s.realtime != nil && s.realtime.IsUserOnline(rec.UserID) {
+			if s.logger != nil {
+				s.logger.Debug("skipping offline-debounced notification email because recipient is online",
+					"category", string(spec.Type),
+					"recipient_domain", mailer.RecipientDomain(rec.Email),
+				)
+			}
 			return
 		}
 		claimed, err := s.repo.ClaimEmailDebounce(ctx, rec.UserID, spec.DebounceScopeKey, s.debounceWindow, now)
@@ -784,11 +873,31 @@ func (s *Service) maybeEnqueueEmail(ctx context.Context, rec Recipient, spec dis
 			return
 		}
 		if !claimed {
+			if s.logger != nil {
+				s.logger.Debug("skipping notification email within active debounce window",
+					"category", string(spec.Type),
+					"recipient_domain", mailer.RecipientDomain(rec.Email),
+				)
+			}
 			return
 		}
+		claimedDebounce = true
 	}
 
-	s.mailer.Enqueue(spec.BuildEmail(rec))
+	if !s.mailer.Enqueue(spec.BuildEmail(rec)) {
+		if s.logger != nil {
+			s.logger.Warn("notification email enqueue rejected",
+				"category", string(spec.Type),
+				"transport", s.mailer.TransportName(),
+				"recipient_domain", mailer.RecipientDomain(rec.Email),
+			)
+		}
+		if claimedDebounce {
+			if err := s.repo.ReleaseEmailDebounce(ctx, rec.UserID, spec.DebounceScopeKey, now); err != nil {
+				s.logDispatchError("release email debounce after rejected enqueue", err)
+			}
+		}
+	}
 }
 
 func (s *Service) resolveProjectName(ctx context.Context, projectID uuid.UUID) string {

@@ -244,10 +244,29 @@ func run() error {
 		return fmt.Errorf("init notifications service: %w", err)
 	}
 	notifications.BindDomainHooks(notificationsSvc, requestsSvc, invitesSvc, projectsSvc, chatSvc)
+	realtime.BindInviteHooks(realtimeHub, invitesSvc, func(hookCtx context.Context, projectID uuid.UUID) ([]uuid.UUID, error) {
+		recipients, listErr := notificationsRepo.ListProjectDevelopersAndOwners(hookCtx, projectID)
+		if listErr != nil {
+			return nil, listErr
+		}
+		ids := make([]uuid.UUID, 0, len(recipients))
+		for _, rec := range recipients {
+			ids = append(ids, rec.UserID)
+		}
+		return ids, nil
+	})
+	limiter := security.NewRateLimiter(security.RateLimiterConfig{
+		MaxEntries:    cfg.Security.RateLimitMaxBuckets,
+		AuditCooldown: cfg.Security.RateLimitAuditCooldown,
+	})
+
 	notificationsHandler := notifications.NewHandler(notifications.HandlerDeps{
-		Env:     cfg.Env,
-		Service: notificationsSvc,
-		Logger:  log,
+		Env:              cfg.Env,
+		Service:          notificationsSvc,
+		Audit:            auditSvc,
+		RateLimiter:      limiter,
+		TrustedProxyHops: cfg.Security.TrustedProxyHops,
+		Logger:           log,
 	})
 
 	auditMonitor := audit.NewAnomalyMonitor(
@@ -279,11 +298,6 @@ func run() error {
 		Env:     cfg.Env,
 		Service: auditSvc,
 		Logger:  log,
-	})
-
-	limiter := security.NewRateLimiter(security.RateLimiterConfig{
-		MaxEntries:    cfg.Security.RateLimitMaxBuckets,
-		AuditCooldown: cfg.Security.RateLimitAuditCooldown,
 	})
 
 	handler := httpserver.NewAppHandler(httpserver.AppDeps{

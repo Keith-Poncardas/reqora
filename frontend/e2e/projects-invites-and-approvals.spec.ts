@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import {
 	apiMutation,
 	attachRuntimeGuards,
+	completeClientOnboarding,
 	E2E_OWNER_EMAIL,
 	E2E_OWNER_SUB,
 	installTurnstileMock,
@@ -38,11 +39,12 @@ test.describe('Multi-Project Lifecycle, Shareable Invites, Turnstile & Approval 
 				full_name: 'Assigned Developer'
 			});
 			const clientEmail = `${uniqueSuffix('client')}@e2e.reqora.test`;
-			await loginViaStub(clientCtx, {
+			const clientSess = await loginViaStub(clientCtx, {
 				google_sub: uniqueSuffix('client-proj'),
 				email: clientEmail,
 				full_name: 'Onboarding Client'
 			});
+			await completeClientOnboarding(clientCtx, clientSess.csrf_token);
 
 			// Owner promotes Developer globally.
 			const promoteRes = await apiMutation(

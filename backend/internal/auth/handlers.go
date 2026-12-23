@@ -30,6 +30,11 @@ var (
 		"bad_request",
 		"email_notifications_enabled is required.",
 	)
+	errInvalidOnboardingPayload = security.NewAPIError(
+		http.StatusBadRequest,
+		"bad_request",
+		"Invalid onboarding progress update.",
+	)
 )
 
 // Handler exposes HTTP endpoints for Google OAuth 2.0, hashed session
@@ -93,6 +98,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, limiter *security.RateLimit
 	mux.Handle("GET /api/auth/me", requireAuth(http.HandlerFunc(h.handleMe)))
 	mux.Handle("POST /api/auth/logout", requireAuth(http.HandlerFunc(h.handleLogout)))
 	mux.Handle("PATCH /api/users/me/settings", requireAuth(http.HandlerFunc(h.handleUpdateSettings)))
+	mux.Handle("PATCH /api/users/me/onboarding", requireAuth(http.HandlerFunc(h.handleUpdateOnboarding)))
 
 	// Register the CI E2E OAuth stub ONLY outside production when explicitly
 	// enabled with a valid shared secret. Otherwise this route returns 404.
@@ -286,6 +292,59 @@ func (h *Handler) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	updated, err := h.svc.UpdateEmailNotifications(r.Context(), authSess.User.ID, *req.EmailNotificationsEnabled)
 	if err != nil {
 		security.HandleInternalError(w, r, h.logger, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, userEnvelope{User: updated.ToDTO()})
+}
+
+// updateOnboardingRequest strictly accepts guided onboarding progress fields.
+// Unknown fields are rejected by security.DecodeJSON.
+type updateOnboardingRequest struct {
+	Status      string  `json:"status"`
+	CurrentStep *string `json:"current_step"`
+	TourVersion *int    `json:"tour_version"`
+}
+
+// handleUpdateOnboarding persists the authenticated client's guided onboarding
+// progress or completion and returns the updated sanitized profile.
+func (h *Handler) handleUpdateOnboarding(w http.ResponseWriter, r *http.Request) {
+	setNoStoreHeaders(w)
+
+	authSess, ok := SessionFromContext(r.Context())
+	if !ok {
+		security.WriteAPIError(w, security.ErrUnauthorized)
+		return
+	}
+
+	var req updateOnboardingRequest
+	if err := security.DecodeJSON(w, r, &req); err != nil {
+		return
+	}
+
+	tourVersion := DefaultOnboardingTourVersion
+	if req.TourVersion != nil {
+		if *req.TourVersion < 1 || *req.TourVersion > 32767 {
+			security.WriteAPIError(w, errInvalidOnboardingPayload)
+			return
+		}
+		tourVersion = int16(*req.TourVersion)
+	}
+
+	updated, err := h.svc.UpdateOnboarding(r.Context(), authSess.User, UpdateOnboardingParams{
+		Status:      OnboardingStatus(strings.TrimSpace(req.Status)),
+		CurrentStep: req.CurrentStep,
+		TourVersion: tourVersion,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrOnboardingForbidden):
+			security.WriteAPIError(w, security.ErrForbidden)
+		case errors.Is(err, ErrInvalidOnboardingUpdate):
+			security.WriteAPIError(w, errInvalidOnboardingPayload)
+		default:
+			security.HandleInternalError(w, r, h.logger, err)
+		}
 		return
 	}
 

@@ -127,9 +127,13 @@ func (r *memAuthRepo) UpsertGoogleUser(_ context.Context, identity auth.GoogleId
 		AvatarURL:                 norm.AvatarURL,
 		GlobalRole:                role,
 		EmailNotificationsEnabled: true,
-		LastLoginAt:               &ts,
-		CreatedAt:                 ts,
-		UpdatedAt:                 ts,
+		Onboarding: auth.UserOnboarding{
+			Status:      auth.OnboardingNotStarted,
+			TourVersion: auth.DefaultOnboardingTourVersion,
+		},
+		LastLoginAt: &ts,
+		CreatedAt:   ts,
+		UpdatedAt:   ts,
 	}
 	r.users[uid] = created
 	return auth.UpsertUserResult{User: created, IsNew: true}, nil
@@ -228,6 +232,42 @@ func (r *memAuthRepo) UpdateEmailNotifications(_ context.Context, userID uuid.UU
 	}
 	u.EmailNotificationsEnabled = enabled
 	u.UpdatedAt = now.UTC()
+	r.users[userID] = u
+	return u, nil
+}
+
+func (r *memAuthRepo) UpdateOnboarding(_ context.Context, userID uuid.UUID, params auth.UpdateOnboardingParams, now time.Time) (auth.User, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	u, ok := r.users[userID]
+	if !ok {
+		return auth.User{}, auth.ErrUserNotFound
+	}
+	ts := now.UTC()
+	if u.Onboarding.Status == auth.OnboardingCompleted &&
+		u.Onboarding.TourVersion >= params.TourVersion &&
+		params.Status == auth.OnboardingInProgress {
+		return u, nil
+	}
+	u.Onboarding.Status = params.Status
+	if params.TourVersion > u.Onboarding.TourVersion {
+		u.Onboarding.TourVersion = params.TourVersion
+	}
+	if params.Status == auth.OnboardingCompleted {
+		u.Onboarding.CurrentStep = nil
+		if u.Onboarding.CompletedAt == nil {
+			u.Onboarding.CompletedAt = &ts
+		}
+	} else {
+		var stepCopy *string
+		if params.CurrentStep != nil {
+			s := *params.CurrentStep
+			stepCopy = &s
+		}
+		u.Onboarding.CurrentStep = stepCopy
+		u.Onboarding.CompletedAt = nil
+	}
+	u.UpdatedAt = ts
 	r.users[userID] = u
 	return u, nil
 }

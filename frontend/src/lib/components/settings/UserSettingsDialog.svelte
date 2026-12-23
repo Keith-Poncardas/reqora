@@ -1,9 +1,11 @@
 <script lang="ts">
+	import Compass from '@lucide/svelte/icons/compass';
 	import Monitor from '@lucide/svelte/icons/monitor';
 	import Moon from '@lucide/svelte/icons/moon';
 	import Sun from '@lucide/svelte/icons/sun';
 	import { toast } from 'svelte-sonner';
 	import { Avatar, AvatarFallback, AvatarImage } from '$lib/components/ui/avatar';
+	import { Button } from '$lib/components/ui/button';
 	import {
 		Dialog,
 		DialogContent,
@@ -14,6 +16,7 @@
 	import { Separator } from '$lib/components/ui/separator';
 	import { Switch } from '$lib/components/ui/switch';
 	import { authStore } from '$lib/stores/auth.svelte';
+	import { onboardingStore } from '$lib/stores/onboarding.svelte';
 	import { soundStore } from '$lib/stores/sound.svelte';
 	import { themeStore } from '$lib/stores/theme.svelte';
 	import {
@@ -53,9 +56,16 @@
 		user: AuthenticatedUser;
 		/** Optional override for updating email notifications (used in tests). */
 		onUpdateEmailNotifications?: (enabled: boolean) => Promise<AuthenticatedUser>;
+		/** Client-only handler to replay the interactive guided onboarding tour. */
+		onReplayTour?: () => void;
 	}
 
-	let { open = $bindable(false), user, onUpdateEmailNotifications }: Props = $props();
+	let {
+		open = $bindable(false),
+		user,
+		onUpdateEmailNotifications,
+		onReplayTour
+	}: Props = $props();
 
 	let savingNotifications = $state(false);
 	let optimisticEnabled = $state<boolean | null>(null);
@@ -108,7 +118,12 @@
 </script>
 
 <Dialog bind:open>
-	<DialogContent class="max-w-md">
+	<DialogContent
+		class="max-w-md"
+		data-tour="settings-dialog-content"
+		interactOutsideBehavior={onboardingStore.active ? 'ignore' : 'close'}
+		trapFocus={!onboardingStore.active}
+	>
 		<DialogHeader>
 			<DialogTitle>Settings</DialogTitle>
 			<DialogDescription>
@@ -191,7 +206,11 @@
 		<Separator />
 
 		<!-- Per-User Notification Preferences (Email Mute & Client-Side Sounds) -->
-		<section aria-labelledby="settings-notifications-heading" class="space-y-2.5">
+		<section
+			aria-labelledby="settings-notifications-heading"
+			data-tour="settings-notifications"
+			class="space-y-2.5"
+		>
 			<h3
 				id="settings-notifications-heading"
 				class="text-caption uppercase tracking-wide text-muted-foreground"
@@ -244,5 +263,40 @@
 				/>
 			</div>
 		</section>
+
+		{#if user.global_role === 'client' && onReplayTour}
+			<Separator />
+
+			<section aria-labelledby="settings-tour-heading" class="space-y-2.5">
+				<h3
+					id="settings-tour-heading"
+					class="text-caption uppercase tracking-wide text-muted-foreground"
+				>
+					Guided Tour
+				</h3>
+				<div class="flex items-center justify-between gap-4 rounded-lg border border-border p-3">
+					<div class="space-y-0.5">
+						<p class="text-sm font-medium text-foreground">Workspace walkthrough</p>
+						<p class="text-caption text-muted-foreground">
+							Replay the interactive step-by-step guide anytime you want a refresher.
+						</p>
+					</div>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						data-tour="settings-replay-tour"
+						class="shrink-0"
+						onclick={() => {
+							open = false;
+							onReplayTour();
+						}}
+					>
+						<Compass class="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+						<span>Replay Guided Tour</span>
+					</Button>
+				</div>
+			</section>
+		{/if}
 	</DialogContent>
 </Dialog>

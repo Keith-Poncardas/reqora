@@ -57,6 +57,7 @@
 
 <header
 	data-slot="app-header"
+	data-tour="workspace-header"
 	class="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80"
 >
 	<!-- Left: Mobile trigger, page/project heading, archived pill, workspace tabs -->
@@ -64,6 +65,7 @@
 		{#if onOpenMobileNav}
 			<button
 				type="button"
+				data-tour="mobile-nav-trigger"
 				onclick={onOpenMobileNav}
 				aria-label="Open navigation menu"
 				class="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-md text-foreground transition-colors duration-100 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:hidden"
@@ -80,10 +82,15 @@
 		</div>
 
 		{#if tabs.length > 0}
-			<nav aria-label="Workspace views" class="ml-2 hidden items-center gap-1 md:flex">
+			<nav
+				aria-label="Workspace views"
+				data-tour="workspace-tabs"
+				class="ml-2 hidden items-center gap-1 md:flex"
+			>
 				{#each tabs as tab (tab.id)}
 					<button
 						type="button"
+						data-tour={tab.id === 'chat' ? 'workspace-tab-chat' : undefined}
 						onclick={() => onSelectTab?.(tab.id)}
 						aria-current={tab.id === activeTab ? 'page' : undefined}
 						class={cn(
@@ -134,6 +141,7 @@
 		{#if primaryActionLabel && onPrimaryAction}
 			<Button
 				size="sm"
+				data-tour={primaryActionLabel === 'New Request' ? 'new-request-button' : undefined}
 				disabled={archived}
 				onclick={onPrimaryAction}
 				title={archived ? 'Archived projects are read-only' : primaryActionLabel}

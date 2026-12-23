@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Archive from '@lucide/svelte/icons/archive';
+	import Compass from '@lucide/svelte/icons/compass';
 	import FolderKanban from '@lucide/svelte/icons/folder-kanban';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Settings from '@lucide/svelte/icons/settings';
@@ -17,6 +18,7 @@
 	} from '$lib/components/ui/card';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import { authStore } from '$lib/stores/auth.svelte';
+	import { isClientOnboardingIncomplete } from '$lib/stores/onboarding.svelte';
 	import { projectsStore } from '$lib/stores/projects.svelte';
 	import { USER_ROLE_LABELS } from '$lib/types/domain';
 
@@ -24,6 +26,7 @@
 	let settingsOpen = $state(false);
 
 	const isOwner = $derived(authStore.user?.global_role === 'owner');
+	const showClientOrientationTip = $derived(isClientOnboardingIncomplete(authStore.user));
 </script>
 
 <svelte:head>
@@ -98,6 +101,32 @@
 							<span>Account Settings</span>
 						</Button>
 					</div>
+
+					{#if showClientOrientationTip}
+						<div
+							role="status"
+							data-slot="client-onboarding-tip"
+							class="mt-8 w-full max-w-md rounded-xl border border-border bg-card p-4 text-left"
+						>
+							<div class="flex items-start gap-3">
+								<div
+									class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-foreground"
+								>
+									<Compass class="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+								</div>
+								<div class="space-y-1">
+									<p class="text-body-sm font-medium text-foreground">
+										New to Reqora? Here is what happens next
+									</p>
+									<p class="text-caption leading-relaxed text-muted-foreground">
+										Once your team approves your project invite link, your project will appear right
+										here. The first time you open an active project, a short interactive guide will
+										walk you through sending requests and following updates step by step.
+									</p>
+								</div>
+							</div>
+						</div>
+					{/if}
 				</div>
 			{:else}
 				<div class="mb-6 flex flex-wrap items-center justify-between gap-4">

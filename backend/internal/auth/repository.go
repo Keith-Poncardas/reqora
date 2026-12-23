@@ -46,6 +46,42 @@ type Repository interface {
 	RevokeSession(ctx context.Context, sessionID uuid.UUID, now time.Time) error
 	RevokeAllUserSessions(ctx context.Context, userID uuid.UUID, now time.Time) error
 	UpdateEmailNotifications(ctx context.Context, userID uuid.UUID, enabled bool, now time.Time) (User, error)
+	UpdateOnboarding(ctx context.Context, userID uuid.UUID, params UpdateOnboardingParams, now time.Time) (User, error)
+}
+
+// userColumns lists the exact 14 columns selected/returned for every users query
+// so scanUser stays guaranteed in lockstep with SQL projections.
+const userColumns = `id, google_sub, email, full_name, avatar_url, global_role,
+		email_notifications_enabled, onboarding_status, onboarding_current_step,
+		onboarding_tour_version, onboarding_completed_at, last_login_at, created_at, updated_at`
+
+// scanUser scans a single row matching userColumns into a domain User.
+func scanUser(row pgx.Row) (User, error) {
+	var u User
+	var roleStr string
+	var onboardingStatusStr string
+	err := row.Scan(
+		&u.ID,
+		&u.GoogleSub,
+		&u.Email,
+		&u.FullName,
+		&u.AvatarURL,
+		&roleStr,
+		&u.EmailNotificationsEnabled,
+		&onboardingStatusStr,
+		&u.Onboarding.CurrentStep,
+		&u.Onboarding.TourVersion,
+		&u.Onboarding.CompletedAt,
+		&u.LastLoginAt,
+		&u.CreatedAt,
+		&u.UpdatedAt,
+	)
+	if err != nil {
+		return User{}, err
+	}
+	u.GlobalRole = GlobalRole(roleStr)
+	u.Onboarding.Status = OnboardingStatus(onboardingStatusStr)
+	return u, nil
 }
 
 // PostgresRepository persists Reqora users and hashed sessions in PostgreSQL
@@ -82,29 +118,14 @@ func (r *PostgresRepository) UpsertGoogleUser(ctx context.Context, identity Goog
 		_ = tx.Rollback(ctx)
 	}()
 
-	var existing User
-	var roleStr string
-	err = tx.QueryRow(ctx, `
-		SELECT id, google_sub, email, full_name, avatar_url, global_role,
-		       email_notifications_enabled, last_login_at, created_at, updated_at
+	existing, err := scanUser(tx.QueryRow(ctx, `
+		SELECT `+userColumns+`
 		FROM users
 		WHERE google_sub = $1
 		FOR UPDATE
-	`, normIdentity.GoogleSub).Scan(
-		&existing.ID,
-		&existing.GoogleSub,
-		&existing.Email,
-		&existing.FullName,
-		&existing.AvatarURL,
-		&roleStr,
-		&existing.EmailNotificationsEnabled,
-		&existing.LastLoginAt,
-		&existing.CreatedAt,
-		&existing.UpdatedAt,
-	)
+	`, normIdentity.GoogleSub))
 
 	if err == nil {
-		existing.GlobalRole = GlobalRole(roleStr)
 		nextRole := existing.GlobalRole
 		promoted := false
 
@@ -120,9 +141,7 @@ func (r *PostgresRepository) UpsertGoogleUser(ctx context.Context, identity Goog
 			}
 		}
 
-		var updated User
-		var updatedRole string
-		err = tx.QueryRow(ctx, `
+		updated, err := scanUser(tx.QueryRow(ctx, `
 			UPDATE users
 			SET email = $2,
 			    full_name = $3,
@@ -131,27 +150,14 @@ func (r *PostgresRepository) UpsertGoogleUser(ctx context.Context, identity Goog
 			    last_login_at = $6,
 			    updated_at = $6
 			WHERE id = $1
-			RETURNING id, google_sub, email, full_name, avatar_url, global_role,
-			          email_notifications_enabled, last_login_at, created_at, updated_at
-		`, existing.ID, normIdentity.Email, normIdentity.FullName, normIdentity.AvatarURL, string(nextRole), ts).Scan(
-			&updated.ID,
-			&updated.GoogleSub,
-			&updated.Email,
-			&updated.FullName,
-			&updated.AvatarURL,
-			&updatedRole,
-			&updated.EmailNotificationsEnabled,
-			&updated.LastLoginAt,
-			&updated.CreatedAt,
-			&updated.UpdatedAt,
-		)
+			RETURNING `+userColumns+`
+		`, existing.ID, normIdentity.Email, normIdentity.FullName, normIdentity.AvatarURL, string(nextRole), ts))
 		if err != nil {
 			if isEmailUniqueViolation(err) {
 				return UpsertUserResult{}, ErrEmailConflict
 			}
 			return UpsertUserResult{}, fmt.Errorf("update google user: %w", err)
 		}
-		updated.GlobalRole = GlobalRole(updatedRole)
 
 		if err := tx.Commit(ctx); err != nil {
 			return UpsertUserResult{}, fmt.Errorf("commit update user tx: %w", err)
@@ -173,35 +179,20 @@ func (r *PostgresRepository) UpsertGoogleUser(ctx context.Context, identity Goog
 		return UpsertUserResult{}, fmt.Errorf("generate user uuidv7: %w", err)
 	}
 
-	var created User
-	var createdRole string
-	err = tx.QueryRow(ctx, `
+	created, err := scanUser(tx.QueryRow(ctx, `
 		INSERT INTO users (
 			id, google_sub, email, full_name, avatar_url, global_role,
 			email_notifications_enabled, last_login_at, created_at, updated_at
 		)
 		VALUES ($1, $2, $3, $4, $5, $6, true, $7, $7, $7)
-		RETURNING id, google_sub, email, full_name, avatar_url, global_role,
-		          email_notifications_enabled, last_login_at, created_at, updated_at
-	`, newID, normIdentity.GoogleSub, normIdentity.Email, normIdentity.FullName, normIdentity.AvatarURL, string(role), ts).Scan(
-		&created.ID,
-		&created.GoogleSub,
-		&created.Email,
-		&created.FullName,
-		&created.AvatarURL,
-		&createdRole,
-		&created.EmailNotificationsEnabled,
-		&created.LastLoginAt,
-		&created.CreatedAt,
-		&created.UpdatedAt,
-	)
+		RETURNING `+userColumns+`
+	`, newID, normIdentity.GoogleSub, normIdentity.Email, normIdentity.FullName, normIdentity.AvatarURL, string(role), ts))
 	if err != nil {
 		if isEmailUniqueViolation(err) {
 			return UpsertUserResult{}, ErrEmailConflict
 		}
 		return UpsertUserResult{}, fmt.Errorf("insert google user: %w", err)
 	}
-	created.GlobalRole = GlobalRole(createdRole)
 
 	if err := tx.Commit(ctx); err != nil {
 		return UpsertUserResult{}, fmt.Errorf("commit insert user tx: %w", err)
@@ -271,12 +262,14 @@ func (r *PostgresRepository) GetActiveSessionByTokenHash(ctx context.Context, to
 	var ipOut *string
 	var uaOut *string
 	var roleStr string
+	var onboardingStatusStr string
 
 	err := r.pool.QueryRow(ctx, `
 		SELECT s.id, s.user_id, s.token_hash, s.csrf_secret_hash, host(s.ip_address),
 		       s.user_agent, s.last_seen_at, s.expires_at, s.revoked_at, s.created_at,
 		       u.id, u.google_sub, u.email, u.full_name, u.avatar_url, u.global_role,
-		       u.email_notifications_enabled, u.last_login_at, u.created_at, u.updated_at
+		       u.email_notifications_enabled, u.onboarding_status, u.onboarding_current_step,
+		       u.onboarding_tour_version, u.onboarding_completed_at, u.last_login_at, u.created_at, u.updated_at
 		FROM sessions s
 		INNER JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = $1
@@ -301,6 +294,10 @@ func (r *PostgresRepository) GetActiveSessionByTokenHash(ctx context.Context, to
 		&out.User.AvatarURL,
 		&roleStr,
 		&out.User.EmailNotificationsEnabled,
+		&onboardingStatusStr,
+		&out.User.Onboarding.CurrentStep,
+		&out.User.Onboarding.TourVersion,
+		&out.User.Onboarding.CompletedAt,
 		&out.User.LastLoginAt,
 		&out.User.CreatedAt,
 		&out.User.UpdatedAt,
@@ -317,6 +314,7 @@ func (r *PostgresRepository) GetActiveSessionByTokenHash(ctx context.Context, to
 		out.Session.UserAgent = *uaOut
 	}
 	out.User.GlobalRole = GlobalRole(roleStr)
+	out.User.Onboarding.Status = OnboardingStatus(onboardingStatusStr)
 	return out, nil
 }
 
@@ -380,34 +378,77 @@ func (r *PostgresRepository) RevokeAllUserSessions(ctx context.Context, userID u
 // UpdateEmailNotifications updates the user's email_notifications_enabled mute
 // toggle without allowing modifications to Google-synced profile columns.
 func (r *PostgresRepository) UpdateEmailNotifications(ctx context.Context, userID uuid.UUID, enabled bool, now time.Time) (User, error) {
-	var updated User
-	var roleStr string
-	err := r.pool.QueryRow(ctx, `
+	updated, err := scanUser(r.pool.QueryRow(ctx, `
 		UPDATE users
 		SET email_notifications_enabled = $2,
 		    updated_at = $3
 		WHERE id = $1
-		RETURNING id, google_sub, email, full_name, avatar_url, global_role,
-		          email_notifications_enabled, last_login_at, created_at, updated_at
-	`, userID, enabled, now.UTC()).Scan(
-		&updated.ID,
-		&updated.GoogleSub,
-		&updated.Email,
-		&updated.FullName,
-		&updated.AvatarURL,
-		&roleStr,
-		&updated.EmailNotificationsEnabled,
-		&updated.LastLoginAt,
-		&updated.CreatedAt,
-		&updated.UpdatedAt,
-	)
+		RETURNING `+userColumns+`
+	`, userID, enabled, now.UTC()))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return User{}, ErrUserNotFound
 		}
 		return User{}, fmt.Errorf("update email notifications: %w", err)
 	}
-	updated.GlobalRole = GlobalRole(roleStr)
+	return updated, nil
+}
+
+// UpdateOnboarding persists a client's guided onboarding progress or completion
+// atomically while enforcing non-regressive completion semantics: once a user
+// is completed for tour_version >= params.TourVersion, an in_progress update
+// preserves the existing completed state unchanged.
+func (r *PostgresRepository) UpdateOnboarding(ctx context.Context, userID uuid.UUID, params UpdateOnboardingParams, now time.Time) (User, error) {
+	ts := now.UTC()
+	var stepPtr *string
+	if params.Status == OnboardingInProgress && params.CurrentStep != nil {
+		trimmed := strings.TrimSpace(*params.CurrentStep)
+		if trimmed != "" {
+			stepPtr = &trimmed
+		}
+	}
+
+	updated, err := scanUser(r.pool.QueryRow(ctx, `
+		UPDATE users
+		SET
+			onboarding_status = CASE
+				WHEN onboarding_status = 'completed' AND onboarding_tour_version >= $3 AND $2 = 'in_progress'
+					THEN onboarding_status
+				ELSE $2
+			END,
+			onboarding_current_step = CASE
+				WHEN onboarding_status = 'completed' AND onboarding_tour_version >= $3 AND $2 = 'in_progress'
+					THEN onboarding_current_step
+				WHEN $2 = 'completed'
+					THEN NULL
+				ELSE $4
+			END,
+			onboarding_tour_version = CASE
+				WHEN onboarding_status = 'completed' AND onboarding_tour_version >= $3 AND $2 = 'in_progress'
+					THEN onboarding_tour_version
+				ELSE GREATEST(onboarding_tour_version, $3)
+			END,
+			onboarding_completed_at = CASE
+				WHEN onboarding_status = 'completed' AND onboarding_tour_version >= $3 AND $2 = 'in_progress'
+					THEN onboarding_completed_at
+				WHEN $2 = 'completed'
+					THEN COALESCE(onboarding_completed_at, $5)
+				ELSE NULL
+			END,
+			updated_at = CASE
+				WHEN onboarding_status = 'completed' AND onboarding_tour_version >= $3 AND $2 = 'in_progress'
+					THEN updated_at
+				ELSE $5
+			END
+		WHERE id = $1
+		RETURNING `+userColumns+`
+	`, userID, string(params.Status), params.TourVersion, stepPtr, ts))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return User{}, ErrUserNotFound
+		}
+		return User{}, fmt.Errorf("update onboarding: %w", err)
+	}
 	return updated, nil
 }
 

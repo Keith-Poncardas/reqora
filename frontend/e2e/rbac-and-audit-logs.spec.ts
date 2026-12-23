@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import {
 	apiMutation,
 	attachRuntimeGuards,
+	completeClientOnboarding,
 	E2E_OWNER_EMAIL,
 	E2E_OWNER_SUB,
 	E2E_VALID_TURNSTILE_TOKEN,
@@ -47,6 +48,8 @@ test.describe('RBAC Isolation & Owner-Only Security Audit Logs Viewer', () => {
 				email: `${uniqueSuffix('clientb-rbac')}@e2e.reqora.test`,
 				full_name: 'Client Beta'
 			});
+			await completeClientOnboarding(clientACtx, clientASess.csrf_token);
+			await completeClientOnboarding(clientBCtx, clientBSess.csrf_token);
 
 			await apiMutation(
 				ownerCtx,

@@ -51,3 +51,17 @@ Production launch uses free provider domains first (*.vercel.app + *.onrender.co
 - **Tags:** smtp, operations, release
 
 Amended ADR-007 SMTP provider for initial free-domain launch from Brevo Free SMTP to Gmail SMTP App Password (smtp.gmail.com:587, starttls, poncardask03@gmail.com) after Brevo SMS OTP failed on PH carrier. Provides ~500 emails/day free, zero SMS onboarding friction, native gmail.com SPF/DKIM/DMARC PASS alignment, and zero code changes to wneessen/go-mail when upgrading to Brevo/Resend after a custom domain is attached.
+
+## ADR-009: Automatic Server Wake-Up Readiness Gate & Zero-Dependency Client Onboarding Tour
+
+- **Date:** 2026-12-23
+- **Tags:** wakeup, onboarding, ux, architecture
+
+Protect all Reqora entry routes (/login, /invite/[token], /, /projects/*, /admin/*) with a singleton automatic backend readiness gate polling GET /api/healthz (Cache-Control: no-store, Neon DB ping, polling-safe per-IP rate limit) on a sequential non-overlapping 2s->3s->4s schedule with 8s per-probe AbortController timeouts, zero-delay fast path when awake, 90s max wait budget before Retry UI, and jargon-free progressive copy on PageLoader while keeping 32px ConnectionBanner for mid-session WebSocket drops. Implement client-only (global_role=client) interactive onboarding as a zero-dependency Svelte 5 spotlight tour persisted in PostgreSQL (00002_client_onboarding.sql backfilling existing users as completed), strictly preserving Reqora invariants (no priority/urgency fields, read-only Google profile), auto-launching on first active non-archived project entry with non-skippable core steps (non-destructive RequestFormDialog walkthrough), individually skippable optional settings steps, completion locked once required steps finish, and a manual Replay Guided Tour option.
+
+## ADR-010: Dual Free-Tier Email Transport (Gmail REST API over HTTPS + GoMail SMTP)
+
+- **Date:** 2026-12-23
+- **Tags:** email, smtp, gmail-api, render, operations
+
+Live Render production logs confirmed Render Free Web Services block outbound TCP ports 25, 465, and 587 (100% dial i/o timeout to smtp.gmail.com:587). Added a zero-dependency Go stdlib net/http Gmail REST API transport over HTTPS (port 443, narrow gmail.send OAuth2 refresh-token scope, ~500 emails/day free, native gmail.com SPF/DKIM/DMARC alignment without a custom domain) behind the existing mailer.Transport interface via EMAIL_TRANSPORT=auto|gmail_api|smtp, while preserving provider-agnostic GoMailTransport (SMTP_*) for local dev, paid Render instances, and self-hosted SMTP relays. Paired with bounded transient retries, secret-free structured delivery/failure/skip logging, safe debounce handling, and a rate-limited Owner-only POST /api/admin/email/test synchronous verification endpoint.

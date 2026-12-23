@@ -2,6 +2,7 @@ import { cleanup, render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { invitesStore } from '$lib/stores/invites.svelte';
+import { realtimeStore, type WSEventListener } from '$lib/stores/realtime.svelte';
 import type { AccessRequest, Project } from '$lib/types/domain';
 import PendingAccessRequestsCard from './PendingAccessRequestsCard.svelte';
 
@@ -84,5 +85,71 @@ describe('PendingAccessRequestsCard', () => {
 		await vi.waitFor(() => {
 			expect(screen.queryByText('Pat Client')).toBeNull();
 		});
+	});
+
+	it('reloads pending requests live when access_request.created or access_request.updated arrives for this project', async () => {
+		const listeners = new Map<string, Set<WSEventListener>>();
+		vi.spyOn(realtimeStore, 'onEvent').mockImplementation((eventType, listener) => {
+			let set = listeners.get(eventType);
+			if (!set) {
+				set = new Set();
+				listeners.set(eventType, set);
+			}
+			set.add(listener);
+			return () => {
+				set?.delete(listener);
+			};
+		});
+
+		const fetchSpy = vi
+			.spyOn(invitesStore, 'fetchProjectAccessRequests')
+			.mockResolvedValueOnce([])
+			.mockResolvedValueOnce([PENDING_FIXTURE[0]]);
+
+		render(PendingAccessRequestsCard, {
+			props: { project: ACTIVE_PROJECT }
+		});
+
+		await vi.waitFor(() => {
+			expect(screen.getByText(/no pending client access requests right now/i)).toBeInTheDocument();
+		});
+
+		// Unrelated project event is ignored.
+		for (const fn of listeners.get('access_request.created') ?? []) {
+			fn({
+				type: 'access_request.created',
+				project_id: 'other-proj',
+				timestamp: '2026-12-23T05:00:00Z',
+				payload: {
+					request_id: 'ar-other',
+					project_id: 'other-proj',
+					project_name: 'Other',
+					user_id: 'u-other',
+					status: 'pending'
+				}
+			});
+		}
+		expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+		// Matching project event reloads pending list silently.
+		for (const fn of listeners.get('access_request.created') ?? []) {
+			fn({
+				type: 'access_request.created',
+				project_id: 'proj-1',
+				timestamp: '2026-12-23T05:01:00Z',
+				payload: {
+					request_id: 'ar-1',
+					project_id: 'proj-1',
+					project_name: 'Inventory System',
+					user_id: 'u-c1',
+					status: 'pending'
+				}
+			});
+		}
+
+		await vi.waitFor(() => {
+			expect(screen.getByText('Sam Client')).toBeInTheDocument();
+		});
+		expect(fetchSpy).toHaveBeenCalledTimes(2);
 	});
 });

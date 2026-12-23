@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import {
 	apiMutation,
 	attachRuntimeGuards,
+	completeClientOnboarding,
 	E2E_OWNER_EMAIL,
 	E2E_OWNER_SUB,
 	E2E_VALID_TURNSTILE_TOKEN,
@@ -39,6 +40,7 @@ test.describe('Real-Time WebSocket Kanban Sync, Project Group Chat & In-App Noti
 				email: `${uniqueSuffix('client-rt')}@e2e.reqora.test`,
 				full_name: 'Realtime Client'
 			});
+			await completeClientOnboarding(clientCtx, clientSess.csrf_token);
 
 			// Seed active project with assigned Developer, approved Client, and 1 request.
 			await apiMutation(

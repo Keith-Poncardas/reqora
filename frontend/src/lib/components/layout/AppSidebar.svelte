@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Archive from '@lucide/svelte/icons/archive';
 	import ChevronsUpDown from '@lucide/svelte/icons/chevrons-up-down';
+	import Compass from '@lucide/svelte/icons/compass';
 	import FolderKanban from '@lucide/svelte/icons/folder-kanban';
 	import LogOut from '@lucide/svelte/icons/log-out';
 	import Monitor from '@lucide/svelte/icons/monitor';
@@ -78,6 +79,8 @@
 		user?: ShellUserSummary | null;
 		/** Callback invoked when clicking User Settings in the sidebar footer. */
 		onOpenSettings?: () => void;
+		/** Client-only callback invoked when clicking Guided Tour in the account menu. */
+		onReplayTour?: () => void;
 		/** Callback invoked when clicking Sign Out. */
 		onSignOut?: () => void;
 	}
@@ -97,6 +100,7 @@
 		onOpenAuditLogs,
 		user = null,
 		onOpenSettings,
+		onReplayTour,
 		onSignOut
 	}: Props = $props();
 
@@ -127,6 +131,12 @@
 	function handleOpenSettings(): void {
 		userMenuOpen = false;
 		onOpenSettings?.();
+	}
+
+	/** Closes the sidebar account popover before replaying the client guided tour. */
+	function handleReplayTour(): void {
+		userMenuOpen = false;
+		onReplayTour?.();
 	}
 
 	/** Closes the sidebar account popover before invoking the Sign Out handler. */
@@ -181,7 +191,7 @@
 
 	<!-- Project switcher & role-gated navigation -->
 	<nav aria-label="Workspace navigation" class="flex-1 space-y-4 overflow-y-auto px-2.5 py-3">
-		<div>
+		<div data-tour="sidebar-projects">
 			{#if !collapsed}
 				<div class="mb-1.5 flex items-center justify-between px-2">
 					<p class="text-caption uppercase tracking-wide text-muted-foreground">Projects</p>
@@ -357,6 +367,7 @@
 				<PopoverTrigger
 					type="button"
 					data-slot="sidebar-user-menu-trigger"
+					data-tour="sidebar-account-trigger"
 					aria-label={`Account menu for ${user.name}`}
 					title={collapsed ? user.name : undefined}
 					class={cn(
@@ -447,9 +458,24 @@
 						</div>
 					</div>
 
-					{#if onOpenSettings || onSignOut}
+					{#if onOpenSettings || (user.role === 'client' && onReplayTour) || onSignOut}
 						<Separator class="my-1.5" />
 						<div class="space-y-0.5">
+							{#if user.role === 'client' && onReplayTour}
+								<button
+									type="button"
+									onclick={handleReplayTour}
+									class="flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-body-sm text-popover-foreground transition-colors duration-100 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+								>
+									<Compass
+										class="h-4 w-4 shrink-0 text-muted-foreground"
+										strokeWidth={1.75}
+										aria-hidden="true"
+									/>
+									<span>Guided Tour</span>
+								</button>
+							{/if}
+
 							{#if onOpenSettings}
 								<button
 									type="button"

@@ -1,10 +1,10 @@
 ---
 artifact: database-erd
 status: approved
-version: 2
-updated_at: '2026-12-21T11:24:22Z'
+version: 3
+updated_at: '2026-12-23T05:04:58Z'
 upstream_hashes:
-  project_context: f6f394002d4a20803a802cc82145828b65f346b1dfb50c5289a1573bb15d2d2c
+  project_context: 4f67de487e76345cb3affb7b854a8a3aaa74069ad9e595315e57d471212d5672
 ---
 
 # Database Entity Relationship Diagram (ERD) — Reqora

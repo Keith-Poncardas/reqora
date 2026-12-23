@@ -603,3 +603,75 @@ func TestLoadAPI_SecurityAlertConfigDefaultsBoundsAndSafeSummary(t *testing.T) {
 		t.Fatalf("unexpected security_alert_auth_failure_threshold in summary: %v", summary["security_alert_auth_failure_threshold"])
 	}
 }
+
+func TestLoadAPI_GmailAPITransportResolutionValidationAndSecretSafety(t *testing.T) {
+	// 1. Auto mode selects gmail_api when GMAIL_REFRESH_TOKEN is present and
+	//    defaults client ID/secret from GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET.
+	cfg, err := LoadAPI(mapLookup(validProdEnv(map[string]string{
+		"GMAIL_REFRESH_TOKEN": "1//0g-super-secret-refresh-token",
+		"SMTP_FROM":           "owner@reqora.example.com",
+		"SMTP_HOST":           "smtp.gmail.com",
+		"SMTP_MAX_RETRIES":    "4",
+	})))
+	if err != nil {
+		t.Fatalf("expected valid auto gmail_api config, got %v", err)
+	}
+	if cfg.SMTP.ResolvedTransport() != EmailTransportGmailAPI {
+		t.Fatalf("expected ResolvedTransport=gmail_api, got %q", cfg.SMTP.ResolvedTransport())
+	}
+	if !cfg.SMTP.Enabled() || cfg.SMTP.MaxRetries != 4 {
+		t.Fatalf("unexpected gmail_api SMTPConfig: %+v", cfg.SMTP)
+	}
+	if cfg.SMTP.GmailClientID != cfg.Auth.GoogleClientID || cfg.SMTP.GmailClientSecret != cfg.Auth.GoogleClientSecret {
+		t.Fatal("expected GMAIL_CLIENT_ID/SECRET to default to GOOGLE_CLIENT_ID/SECRET")
+	}
+
+	summary := cfg.SafeSummary()
+	if summary["email_transport"] != "gmail_api" || summary["gmail_api_configured"] != true || summary["smtp_max_retries"] != 4 {
+		t.Fatalf("unexpected SafeSummary email fields: %v", summary)
+	}
+	for k, v := range summary {
+		keyLower := strings.ToLower(k)
+		if strings.Contains(keyLower, "pass") || strings.Contains(keyLower, "secret") || strings.Contains(keyLower, "token") || strings.Contains(keyLower, "url") {
+			t.Fatalf("SafeSummary key %q must not expose secrets, tokens, or url keys", k)
+		}
+		if s, ok := v.(string); ok && strings.Contains(s, "1//0g-super-secret-refresh-token") {
+			t.Fatalf("SafeSummary leaked GMAIL_REFRESH_TOKEN in key %q", k)
+		}
+	}
+
+	// 2. Explicit smtp override selects smtp even when GMAIL_REFRESH_TOKEN is set.
+	smtpOverride, err := LoadAPI(mapLookup(validProdEnv(map[string]string{
+		"EMAIL_TRANSPORT":     "smtp",
+		"GMAIL_REFRESH_TOKEN": "1//0g-ignored-in-smtp-mode",
+		"SMTP_HOST":           "smtp.gmail.com",
+		"SMTP_FROM":           "owner@reqora.example.com",
+	})))
+	if err != nil {
+		t.Fatalf("expected valid explicit smtp config, got %v", err)
+	}
+	if smtpOverride.SMTP.ResolvedTransport() != EmailTransportSMTP {
+		t.Fatalf("expected ResolvedTransport=smtp, got %q", smtpOverride.SMTP.ResolvedTransport())
+	}
+
+	// 3. Invalid Gmail API / transport / retry configurations fail fast.
+	invalidCases := []struct {
+		name      string
+		overrides map[string]string
+	}{
+		{name: "invalid EMAIL_TRANSPORT", overrides: map[string]string{"EMAIL_TRANSPORT": "resend"}},
+		{name: "gmail_api without GMAIL_REFRESH_TOKEN", overrides: map[string]string{"EMAIL_TRANSPORT": "gmail_api", "SMTP_FROM": "owner@reqora.example.com"}},
+		{name: "gmail_api without SMTP_FROM", overrides: map[string]string{"EMAIL_TRANSPORT": "gmail_api", "GMAIL_REFRESH_TOKEN": "1//0g-tok"}},
+		{name: "smtp explicit without SMTP_HOST", overrides: map[string]string{"EMAIL_TRANSPORT": "smtp", "SMTP_FROM": "owner@reqora.example.com"}},
+		{name: "SMTP_MAX_RETRIES zero", overrides: map[string]string{"SMTP_MAX_RETRIES": "0"}},
+		{name: "SMTP_MAX_RETRIES too high", overrides: map[string]string{"SMTP_MAX_RETRIES": "9"}},
+		{name: "non-https GMAIL_SEND_URL in prod", overrides: map[string]string{"GMAIL_SEND_URL": "http://gmail.googleapis.com/send"}},
+	}
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := LoadAPI(mapLookup(validProdEnv(tc.overrides))); err == nil {
+				t.Fatalf("expected validation error for %s, got nil", tc.name)
+			}
+		})
+	}
+}

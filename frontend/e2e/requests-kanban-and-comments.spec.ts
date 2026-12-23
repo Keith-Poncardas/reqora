@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import {
 	apiMutation,
 	attachRuntimeGuards,
+	completeClientOnboarding,
 	E2E_OWNER_EMAIL,
 	E2E_OWNER_SUB,
 	E2E_VALID_TURNSTILE_TOKEN,
@@ -39,6 +40,7 @@ test.describe('Client Request CRUD, Shared 6-Column Kanban, Drag-and-Drop, Decli
 				email: `${uniqueSuffix('client-kb')}@e2e.reqora.test`,
 				full_name: 'Kanban Client'
 			});
+			await completeClientOnboarding(clientCtx, clientSess.csrf_token);
 
 			// Seed active project + assigned developer + approved client via real API.
 			await apiMutation(

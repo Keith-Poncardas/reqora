@@ -19,6 +19,7 @@
 	import { authStore } from '$lib/stores/auth.svelte';
 	import { chatStore } from '$lib/stores/chat.svelte';
 	import { notificationsStore } from '$lib/stores/notifications.svelte';
+	import { onboardingStore } from '$lib/stores/onboarding.svelte';
 	import { projectsStore } from '$lib/stores/projects.svelte';
 	import { realtimeStore } from '$lib/stores/realtime.svelte';
 	import { requestsStore } from '$lib/stores/requests.svelte';
@@ -231,6 +232,7 @@
 				requestFormOpen = false;
 				withdrawDialogOpen = false;
 				declineDialogOpen = false;
+				onboardingStore.pauseForContextExit();
 				chatStore.clearProject(id);
 				toast.error('Your access to this project was removed.');
 			});
@@ -240,6 +242,51 @@
 				realtimeStore.unsubscribeProject(id);
 				chatStore.clearProject(id);
 			};
+		});
+	});
+
+	/** Registers the project workspace UI bridge strictly scoped to the mounted project lifecycle. */
+	$effect(() => {
+		const loadedProject = project;
+		const isLoadingProject = loading;
+		if (isLoadingProject || !loadedProject) {
+			return;
+		}
+		const pid = loadedProject.id;
+		const archived = loadedProject.archived_at !== null;
+		return untrack(() =>
+			onboardingStore.registerProjectBridge({
+				projectId: pid,
+				archived,
+				setActiveTab: (tab) => {
+					activeTab = tab;
+				},
+				setRequestFormOpen: (open) => {
+					if (open) {
+						editingRequest = null;
+					}
+					requestFormOpen = open;
+				}
+			})
+		);
+	});
+
+	/** Evaluates client onboarding auto-launch or pending replay when an active project loads. */
+	$effect(() => {
+		const loadedProject = project;
+		const isLoadingProject = loading;
+		const currentUser = authStore.user;
+		if (isLoadingProject || !loadedProject) {
+			return;
+		}
+		const pid = loadedProject.id;
+		const archived = loadedProject.archived_at !== null;
+		untrack(() => {
+			onboardingStore.evaluateProjectEntry({
+				projectId: pid,
+				archived,
+				user: currentUser
+			});
 		});
 	});
 
@@ -253,6 +300,7 @@
 		if (!project || isArchived) return;
 		editingRequest = null;
 		requestFormOpen = true;
+		onboardingStore.notifyRequestFormOpened();
 	}
 
 	/** Opens the 560px RequestDetailSheet for a clicked Kanban card. */
@@ -270,11 +318,15 @@
 
 	/** Closes the RequestDetailSheet after editing a request so changes are immediately visible on the board. */
 	function handleRequestSaved(): void {
+		const wasCreating = editingRequest === null;
 		if (editingRequest) {
 			detailSheetOpen = false;
 			selectedRequestId = null;
 		}
 		editingRequest = null;
+		if (wasCreating) {
+			onboardingStore.notifyRequestCreated();
+		}
 	}
 
 	/** Opens the WithdrawRequestDialog confirmation modal. */
@@ -387,11 +439,13 @@
 		{#if tabs.length > 0}
 			<nav
 				aria-label="Mobile workspace views"
+				data-tour="mobile-workspace-tabs"
 				class="flex items-center gap-1 overflow-x-auto border-b border-border bg-background px-4 py-2 md:hidden"
 			>
 				{#each tabs as tab (tab.id)}
 					<button
 						type="button"
+						data-tour={tab.id === 'chat' ? 'mobile-workspace-tab-chat' : undefined}
 						onclick={() => (activeTab = tab.id)}
 						aria-current={tab.id === activeTab ? 'page' : undefined}
 						class={cn(

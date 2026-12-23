@@ -103,3 +103,17 @@ Real-time notification sounds live in frontend/src/lib/stores/sound.svelte.ts us
 - **Tags:** security, e2e, cicd, backups
 
 Production Render builds use 'go -C backend build -tags production ./cmd/api' which compiles out POST /api/auth/test/login via backend/internal/auth/stub_build_prod.go in addition to APP_ENV=production runtime checks. Dedicated OWASP/ASVS security tests live in backend/internal/securitysuite (offline config/CSP/build-tag tests plus full-stack PostgreSQL/HTTP/WS BOLA, CSRF, XSS/SQLi/SSRF canary, rate-limit, WS ticket, and reqora_app 42501 tests serialized with advisory lock 73910021). frontend/vite.config.ts sets build.assetsInlineLimit=0 so self-hosted woff2 font subsets never emit data: URIs blocked by vercel.json strict font-src self CSP. Playwright E2E runs via pnpm --dir frontend test:e2e (scripts/e2e-harness.mjs serving frontend/build behind a vercel.json-CSP HTTP/WS proxy against real PostgreSQL + compiled cmd/api + loopback Turnstile mock). GitHub Actions ci.yml gates Neon/Render/Vercel deploys behind gofmt, go vet, svelte-check, govulncheck@v1.11.0, gosec@v2.31.0, pnpm audit, gitleaks, Go/Vitest/Playwright E2E, and scripts/backup-restore-drill.mjs; db-backup.yml runs daily age public-key encrypted pg_dump archives with Cloudflare R2 + 30-day artifact retention.
+
+## Automatic Render Free-Tier Wake-Up & Readiness Gate (FEAT-008)
+
+- **Date:** 2026-12-23
+- **Tags:** frontend, backend, wakeup, resilience
+
+GET/HEAD /api/healthz (backend/internal/httpserver/health.go) always emits Cache-Control: no-store and Pragma: no-cache alongside Neon DB health verification and global_ip rate limiting. Frontend apiFetch supports AbortController timeoutMs, parses 429 Retry-After into ApiError.retryAfterSeconds, and exports isWakeableBackendError (matching status 502/503/504 and status 0 network_error/request_timeout). Singleton serverWakeupStore (frontend/src/lib/stores/server-wakeup.svelte.ts) deduplicates concurrent wake-up requests, skips probing on a 30s markReady() fast path when awake, runs sequential 2s->3s->4s polling with 8s per-probe timeouts and a 90s max wait budget, surfaces jargon-free progressive copy on PageLoader/ServerWakeupScreen, and automatically wakes/resumes AuthGuard, /login (including Google OAuth CTA), and /invite/[token] while leaving 32px ConnectionBanner for mid-session WebSocket drops.
+
+## Client Guided Onboarding Tour & Bits UI Dialog Layering (FEAT-009)
+
+- **Date:** 2026-12-23
+- **Tags:** onboarding, svelte5, bits-ui, postgres
+
+Client onboarding progress is persisted directly on users (00002_client_onboarding.sql) via PATCH /api/users/me/onboarding with non-regressive completion semantics and client-only RBAC (403 for owner/developer). Frontend guided steps live declaratively in frontend/src/lib/onboarding/steps.ts paired with data-tour anchors. OnboardingTour mounts directly under document.body via a Svelte 5 {@attach portalToBody} attachment with explicit pointer-events-auto and aria-hidden/inert guard so tour buttons stay clickable and accessible above Bits UI Dialog portals (which set body pointer-events:none and aria-hidden on siblings). Keep project UI bridge registration in a dedicated  separate from authStore.user evaluation so saving completion never tears down the bridge mid-transition.

@@ -8,16 +8,23 @@
 	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 	import ShieldX from '@lucide/svelte/icons/shield-x';
 	import { toast } from 'svelte-sonner';
-	import { ApiError } from '$lib/api/client';
+	import { ApiError, isWakeableBackendError } from '$lib/api/client';
 	import ReqoraLogo from '$lib/components/brand/ReqoraLogo.svelte';
 	import TurnstileWidget from '$lib/components/invites/TurnstileWidget.svelte';
+	import ServerWakeupScreen from '$lib/components/layout/ServerWakeupScreen.svelte';
 	import ThemeSwitcher from '$lib/components/layout/ThemeSwitcher.svelte';
 	import { Avatar, AvatarFallback, AvatarImage } from '$lib/components/ui/avatar';
 	import { Button } from '$lib/components/ui/button';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import { authStore } from '$lib/stores/auth.svelte';
 	import { invitesStore } from '$lib/stores/invites.svelte';
-	import type { InvitePreview } from '$lib/types/domain';
+	import { projectsStore } from '$lib/stores/projects.svelte';
+	import { realtimeStore } from '$lib/stores/realtime.svelte';
+	import { serverWakeupStore } from '$lib/stores/server-wakeup.svelte';
+	import type {
+		InvitePreview,
+		WSNotificationCreatedPayload
+	} from '$lib/types/domain';
 
 	const token = $derived(page.params.token ?? '');
 
@@ -25,11 +32,15 @@
 	let loading = $state(true);
 	let invalidInvite = $state(false);
 	let loadError = $state<string | null>(null);
+	let wakingForInvite = $state(false);
+	let wakeupError = $state(false);
+	let pendingGoogleRedirect = $state(false);
 
 	let turnstileToken = $state<string | null>(null);
 	let turnstileResetKey = $state(0);
 	let submitting = $state(false);
 	let submitError = $state<string | null>(null);
+	let syncingDecision = false;
 
 	const googleStartHref = $derived(
 		`/api/auth/google/start?next=${encodeURIComponent(`/invite/${token}`)}`
@@ -45,9 +56,11 @@
 
 	/**
 	 * Loads session state (if signed in) and the minimal invite preview for token.
-	 * Immediately redirects approved members to `/projects/{project_id}`.
+	 * Automatically wakes a sleeping backend on wakeable errors and retries without
+	 * requiring manual refreshes. Immediately redirects approved members to
+	 * `/projects/{project_id}`.
 	 */
-	async function loadInviteState(currentToken: string): Promise<void> {
+	async function loadInviteState(currentToken: string, allowAutoWakeup = true): Promise<void> {
 		if (!currentToken) {
 			invalidInvite = true;
 			loading = false;
@@ -56,6 +69,7 @@
 		loading = true;
 		invalidInvite = false;
 		loadError = null;
+		wakeupError = false;
 		submitError = null;
 		turnstileToken = null;
 
@@ -65,6 +79,7 @@
 				authStore.hydrateSession().catch(() => 'unauthenticated' as const),
 				invitesStore.fetchInvitePreview(currentToken)
 			]);
+			serverWakeupStore.markReady();
 
 			if (fetchedPreview.viewer_state === 'member' && fetchedPreview.project_id) {
 				await goto(`/projects/${encodeURIComponent(fetchedPreview.project_id)}`, {
@@ -76,7 +91,21 @@
 		} catch (err) {
 			preview = null;
 			if (err instanceof ApiError && err.status === 404) {
+				serverWakeupStore.markReady();
 				invalidInvite = true;
+			} else if (allowAutoWakeup && isWakeableBackendError(err)) {
+				wakingForInvite = true;
+				loading = false;
+				const wakeupResult = await serverWakeupStore.ensureBackendReady({
+					startInWaking: true
+				});
+				wakingForInvite = false;
+				if (wakeupResult === 'ready') {
+					await loadInviteState(currentToken, false);
+					return;
+				}
+				wakeupError = true;
+				return;
 			} else {
 				loadError =
 					err instanceof ApiError
@@ -88,11 +117,118 @@
 		}
 	}
 
+	/** Retries automatic backend wake-up after a 90s timeout on the invite route. */
+	async function handleWakeupRetry(): Promise<void> {
+		wakeupError = false;
+		wakingForInvite = true;
+		const result = await serverWakeupStore.retry();
+		wakingForInvite = false;
+		if (result === 'ready') {
+			if (pendingGoogleRedirect) {
+				pendingGoogleRedirect = false;
+				if (typeof window !== 'undefined') {
+					window.location.assign(googleStartHref);
+				}
+				return;
+			}
+			await loadInviteState(token, false);
+			return;
+		}
+		wakeupError = true;
+	}
+
+	/** Guards Google OAuth redirect from the invite card if backend readiness lapsed. */
+	async function handleInviteGoogleClick(event: MouseEvent): Promise<void> {
+		if (serverWakeupStore.isRecentlyReady()) {
+			return;
+		}
+		event.preventDefault();
+		pendingGoogleRedirect = true;
+		wakingForInvite = true;
+		const result = await serverWakeupStore.ensureBackendReady();
+		wakingForInvite = false;
+		if (result === 'ready') {
+			pendingGoogleRedirect = false;
+			if (typeof window !== 'undefined') {
+				window.location.assign(googleStartHref);
+			}
+			return;
+		}
+		wakeupError = true;
+	}
+
 	/** Reloads invite onboarding state whenever the route token changes. */
 	$effect(() => {
 		const currentToken = token;
 		untrack(() => {
 			void loadInviteState(currentToken);
+		});
+	});
+
+	/**
+	 * Authoritatively re-checks invite status after a real-time access decision
+	 * frame arrives while the client is waiting on the pending screen.
+	 */
+	async function syncPendingDecision(currentToken: string): Promise<void> {
+		if (!currentToken || syncingDecision) return;
+		syncingDecision = true;
+		try {
+			const updated = await invitesStore.fetchInvitePreview(currentToken);
+			if (updated.viewer_state === 'member' && updated.project_id) {
+				try {
+					await projectsStore.loadProjects({ force: true });
+				} catch {
+					// Proceed into the approved project even if sidebar refresh fails transiently.
+				}
+				toast.success(`Access approved for ${updated.project_name}!`);
+				await goto(`/projects/${encodeURIComponent(updated.project_id)}`, {
+					replaceState: true
+				});
+				return;
+			}
+			if (updated.viewer_state === 'declined') {
+				preview = updated;
+				toast.info(`Your access request for ${updated.project_name} was declined.`);
+			}
+		} catch {
+			// Best-effort re-check; keep current pending view intact on transient error.
+		} finally {
+			syncingDecision = false;
+		}
+	}
+
+	/**
+	 * Keeps authenticated clients on the pending invite screen connected to the
+	 * multiplexed WebSocket so approval immediately refreshes projects and
+	 * navigates into the project workspace without a manual reload.
+	 */
+	$effect(() => {
+		const isAuthed = authStore.status === 'authenticated';
+		const isPending = preview?.viewer_state === 'pending';
+		const currentToken = token;
+		if (!isAuthed || !isPending || !currentToken) {
+			return;
+		}
+		return untrack(() => {
+			realtimeStore.connect();
+			const offGranted = realtimeStore.onEvent('project.access_granted', () => {
+				void syncPendingDecision(currentToken);
+			});
+			const offUpdated = realtimeStore.onEvent('access_request.updated', () => {
+				void syncPendingDecision(currentToken);
+			});
+			const offNotification = realtimeStore.onEvent('notification.created', (ev) => {
+				const payload = ev.payload as WSNotificationCreatedPayload | undefined;
+				const notifType = payload?.notification?.type;
+				if (notifType === 'access_approved' || notifType === 'access_declined') {
+					void syncPendingDecision(currentToken);
+				}
+			});
+			return () => {
+				offGranted();
+				offUpdated();
+				offNotification();
+			};
 		});
 	});
 
@@ -126,6 +262,22 @@
 	<title>{preview ? `Join ${preview.project_name} — Reqora` : 'Project Invite — Reqora'}</title>
 </svelte:head>
 
+{#if wakingForInvite && serverWakeupStore.phase === 'waking'}
+	<ServerWakeupScreen
+		phase="waking"
+		statusMessage={serverWakeupStore.statusMessage}
+		dataSlot="invite-wakeup-loader"
+	/>
+{:else if wakeupError}
+	<ServerWakeupScreen
+		phase="error"
+		errorMessage={serverWakeupStore.errorMessage}
+		onRetry={() => {
+			void handleWakeupRetry();
+		}}
+		dataSlot="invite-wakeup-error"
+	/>
+{:else}
 <div class="relative flex min-h-screen flex-col items-center justify-center bg-background px-4 py-10">
 	<div class="fixed top-4 right-4">
 		<ThemeSwitcher compact={true} />
@@ -202,7 +354,14 @@
 						Sign in with your Google account to request access to this Reqora project workspace.
 					</p>
 
-					<Button href={googleStartHref} size="lg" class="mt-6 w-full">
+					<Button
+						href={googleStartHref}
+						size="lg"
+						class="mt-6 w-full"
+						onclick={(e: MouseEvent) => {
+							void handleInviteGoogleClick(e);
+						}}
+					>
 						<svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
 							<path
 								fill="currentColor"
@@ -312,3 +471,4 @@
 		{/if}
 	</main>
 </div>
+{/if}
