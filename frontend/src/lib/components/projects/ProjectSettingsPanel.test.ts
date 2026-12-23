@@ -27,7 +27,7 @@ describe('ProjectSettingsPanel', () => {
 	it('updates active project details and disables Delete Project until archived', async () => {
 		const user = userEvent.setup({ pointerEventsCheck: 0 });
 		vi.spyOn(invitesStore, 'fetchProjectInvite').mockResolvedValue(null);
-		const updatedProject = { ...ACTIVE_PROJECT, name: 'Inventory v2' };
+		const updatedProject = { ...ACTIVE_PROJECT, name: 'Inventory V2' };
 		const updateSpy = vi.spyOn(projectsStore, 'updateProject').mockResolvedValue(updatedProject);
 		const onUpdated = vi.fn();
 
@@ -38,13 +38,14 @@ describe('ProjectSettingsPanel', () => {
 		// Active project cannot be deleted.
 		expect(screen.getByRole('button', { name: 'Delete Project' })).toBeDisabled();
 
-		const nameInput = screen.getByLabelText(/project name/i);
+		const nameInput = screen.getByLabelText(/project name/i) as HTMLInputElement;
 		await user.clear(nameInput);
-		await user.type(nameInput, 'Inventory v2');
+		await user.type(nameInput, 'inVentory v2');
+		expect(nameInput.value).toBe('Inventory V2');
 		await user.click(screen.getByRole('button', { name: 'Save Changes' }));
 
 		expect(updateSpy).toHaveBeenCalledWith(ACTIVE_PROJECT.id, {
-			name: 'Inventory v2',
+			name: 'Inventory V2',
 			description: 'Warehouse portal'
 		});
 		expect(onUpdated).toHaveBeenCalledWith(updatedProject);
@@ -55,6 +56,7 @@ describe('ProjectSettingsPanel', () => {
 		vi.spyOn(invitesStore, 'fetchProjectInvite').mockResolvedValue(null);
 		const archivedProject: Project = {
 			...ACTIVE_PROJECT,
+			name: 'legacy lowerCase project',
 			archived_at: '2026-12-21T16:00:00Z'
 		};
 		const deleteSpy = vi
@@ -76,16 +78,18 @@ describe('ProjectSettingsPanel', () => {
 		const confirmBtn = screen.getByRole('button', { name: 'Delete Project Permanently' });
 		expect(confirmBtn).toBeDisabled();
 
-		const confirmInput = screen.getByLabelText(/confirm project name/i);
-		await user.type(confirmInput, 'Wrong Name');
+		const confirmInput = screen.getByLabelText(/confirm project name/i) as HTMLInputElement;
+		await user.type(confirmInput, 'Legacy Lowercase Project');
+		expect(confirmInput.value).toBe('Legacy Lowercase Project');
 		expect(confirmBtn).toBeDisabled();
 
 		await user.clear(confirmInput);
-		await user.type(confirmInput, 'Inventory System');
+		await user.type(confirmInput, 'legacy lowerCase project');
+		expect(confirmInput.value).toBe('legacy lowerCase project');
 		expect(confirmBtn).toBeEnabled();
 
 		await user.click(confirmBtn);
-		expect(deleteSpy).toHaveBeenCalledWith(archivedProject.id, 'Inventory System');
+		expect(deleteSpy).toHaveBeenCalledWith(archivedProject.id, 'legacy lowerCase project');
 		expect(onDeleted).toHaveBeenCalledWith(archivedProject.id);
 	});
 });

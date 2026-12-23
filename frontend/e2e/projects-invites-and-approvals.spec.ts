@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { normalizeProjectName } from '../src/lib/utils/projectName';
 import {
 	apiMutation,
 	attachRuntimeGuards,
@@ -56,12 +57,14 @@ test.describe('Multi-Project Lifecycle, Shareable Invites, Turnstile & Approval 
 			);
 			expect(promoteRes.status()).toBe(200);
 
-			// 1. Owner creates a new project via UI dialog.
-			const projectName = `Inventory Portal ${uniqueSuffix('p')}`;
+			// 1. Owner creates a new project via UI dialog and sees real-time Title Case formatting.
+			const rawProjectName = `inVentory pOrtal ${uniqueSuffix('p')}`;
+			const projectName = normalizeProjectName(rawProjectName);
 			await ownerPage.goto('/');
 			await ownerPage.getByRole('button', { name: 'New project', exact: true }).click();
 			const createDialog = ownerPage.getByRole('dialog');
-			await createDialog.locator('#create-project-name').fill(projectName);
+			await createDialog.locator('#create-project-name').fill(rawProjectName);
+			await expect(createDialog.locator('#create-project-name')).toHaveValue(projectName);
 			await createDialog
 				.locator('#create-project-description')
 				.fill('Client workspace for inventory tracking.');
@@ -151,17 +154,22 @@ test.describe('Multi-Project Lifecycle, Shareable Invites, Turnstile & Approval 
 			await ownerPage.getByRole('button', { name: 'Unarchive Project' }).click();
 			await expect(ownerPage.getByRole('button', { name: 'Archive Project' })).toBeVisible();
 
-			// Create & archive a disposable project to verify gated typed-name hard deletion.
-			const deleteName = `Disposable ${uniqueSuffix('del')}`;
+			// Create & archive a disposable project via direct API call to verify server-side Title Case normalization and gated hard deletion.
+			const rawDeleteName = `disPosable ${uniqueSuffix('del')}`;
+			const deleteName = normalizeProjectName(rawDeleteName);
 			const createDelRes = await apiMutation(
 				ownerCtx,
 				ownerSess.csrf_token,
 				'POST',
 				'/api/projects',
-				{ name: deleteName, description: 'To be deleted after archiving' }
+				{ name: rawDeleteName, description: 'To be deleted after archiving' }
 			);
 			expect(createDelRes.status()).toBe(201);
-			const delProjectId = ((await createDelRes.json()) as { project: { id: string } }).project.id;
+			const createdDelBody = (await createDelRes.json()) as {
+				project: { id: string; name: string };
+			};
+			expect(createdDelBody.project.name).toBe(deleteName);
+			const delProjectId = createdDelBody.project.id;
 
 			await apiMutation(
 				ownerCtx,

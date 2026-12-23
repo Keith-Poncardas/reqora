@@ -758,3 +758,79 @@ func TestArchivedImmutabilityGatedDeleteAndDemotionHook(t *testing.T) {
 		t.Fatalf("expected project.deleted audit event with nil ProjectID and target %s", pid)
 	}
 }
+
+func TestProjectNameTitleCaseNormalizationOnCreateUpdateAndLegacyDelete(t *testing.T) {
+	app, repo, _, actors, _, csrf := setupProjectsTestApp(t)
+	owner := actors["owner"]
+
+	// Direct POST /api/projects normalizes mixed case and hyphenated segments.
+	createRec := doReq(app, http.MethodPost, "/api/projects", &owner.ID, csrf, `{"name":"  InVentory sYsTEM - direct-selling  ","description":"API test"}`)
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 create project, got %d: %s", createRec.Code, createRec.Body.String())
+	}
+	var created struct {
+		Project projects.ProjectDTO `json:"project"`
+	}
+	if err := json.Unmarshal(createRec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode created project: %v", err)
+	}
+	if created.Project.Name != "Inventory System - Direct-Selling" {
+		t.Fatalf("expected Title Case created name, got %q", created.Project.Name)
+	}
+
+	// Direct PATCH /api/projects/{id} normalizes updated project names.
+	patchRec := doReq(app, http.MethodPatch, "/api/projects/"+created.Project.ID, &owner.ID, csrf, `{"name":"unilevel membership & direct-selling (beta)"}`)
+	if patchRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 patch project, got %d: %s", patchRec.Code, patchRec.Body.String())
+	}
+	var updated struct {
+		Project projects.ProjectDTO `json:"project"`
+	}
+	if err := json.Unmarshal(patchRec.Body.Bytes(), &updated); err != nil {
+		t.Fatalf("decode updated project: %v", err)
+	}
+	if updated.Project.Name != "Unilevel Membership & Direct-Selling (Beta)" {
+		t.Fatalf("expected Title Case patched name, got %q", updated.Project.Name)
+	}
+
+	// Over-length and blank names are still rejected with 400 validation_error.
+	blankRec := doReq(app, http.MethodPost, "/api/projects", &owner.ID, csrf, `{"name":"   "}`)
+	if blankRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for blank name, got %d: %s", blankRec.Code, blankRec.Body.String())
+	}
+	tooLong := strings.Repeat("x", projects.MaxProjectNameRunes+1)
+	overRec := doReq(app, http.MethodPatch, "/api/projects/"+created.Project.ID, &owner.ID, csrf, `{"name":"`+tooLong+`"}`)
+	if overRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for >120 rune name, got %d: %s", overRec.Code, overRec.Body.String())
+	}
+
+	// Legacy pre-existing archived project with non-Title-Case name still deletes
+	// strictly against its stored verbatim name (no forced normalization on confirm_name).
+	legacyID, err := id.NewV7()
+	if err != nil {
+		t.Fatalf("uuid v7: %v", err)
+	}
+	archivedAt := time.Now().UTC()
+	repo.mu.Lock()
+	repo.projects[legacyID] = projects.Project{
+		ID:          legacyID,
+		Name:        "legacy lowerCase project",
+		Description: "Pre-existing row",
+		CreatedBy:   owner.ID,
+		ArchivedAt:  &archivedAt,
+		CreatedAt:   archivedAt,
+		UpdatedAt:   archivedAt,
+	}
+	repo.mu.Unlock()
+	repo.addActiveMember(legacyID, owner.ID, auth.RoleOwner, owner.ID)
+
+	wrongCaseDel := doReq(app, http.MethodPost, "/api/projects/"+legacyID.String()+"/delete", &owner.ID, csrf, `{"confirm_name":"Legacy Lowercase Project"}`)
+	if wrongCaseDel.Code != http.StatusBadRequest || !strings.Contains(wrongCaseDel.Body.String(), `"confirmation_mismatch"`) {
+		t.Fatalf("expected 400 confirmation_mismatch for Title Case mismatch against legacy name, got %d: %s", wrongCaseDel.Code, wrongCaseDel.Body.String())
+	}
+
+	exactLegacyDel := doReq(app, http.MethodPost, "/api/projects/"+legacyID.String()+"/delete", &owner.ID, csrf, `{"confirm_name":"legacy lowerCase project"}`)
+	if exactLegacyDel.Code != http.StatusNoContent {
+		t.Fatalf("expected 204 deleting legacy archived project with exact stored name, got %d: %s", exactLegacyDel.Code, exactLegacyDel.Body.String())
+	}
+}

@@ -3,11 +3,11 @@
 # Development Roadmap
 
 - **Roadmap Status:** `approved` (v2)
-- **Progress:** 28/28 specifications implemented (100%)
+- **Progress:** 31/31 specifications implemented (100%)
 
 | Status | Count |
 |---|---:|
-| IMPLEMENTED | 28 |
+| IMPLEMENTED | 31 |
 | IN PROGRESS | 0 |
 | PLANNED | 0 |
 | BLOCKED | 0 |
@@ -46,6 +46,9 @@ FIXES — Bug Fixes & Maintenance  [STATUS: IMPLEMENTED]
     [IMPLEMENTED] FIX-003 — Consolidate Sidebar Footer Actions into Single Popover
     [IMPLEMENTED] FIX-004 — Real-Time Project Visibility & Bidirectional Approval Sync
     [IMPLEMENTED] FIX-005 — Production HTTPS Email Delivery (Gmail API + SMTP), Retries & Observability
+    [IMPLEMENTED] FIX-006 — Enforce Real-Time & Server-Side Title Case Project Naming
+    [IMPLEMENTED] FIX-007 — Client-Friendly New Request Rich Text Editor & Request Type Help Popover
+    [IMPLEMENTED] FIX-008 — Responsive Multi-Line Project Name Sizing in Home Workspace Cards
 
 FEATURES — Post-MVP Features & Enhancements  [STATUS: IMPLEMENTED]
     [IMPLEMENTED] FEAT-001 — Trello-Style Tactile Kanban Card Drag-and-Drop
@@ -257,6 +260,36 @@ RELEASE-1 — Initial Release & Production Deployment  [STATUS: IMPLEMENTED]
   - [x] notifications.Service inspects Enqueue results and avoids burning email_debounce_state slots when enqueueing is rejected
   - [x] Rate-limited Owner-only POST /api/admin/email/test executes synchronous transport delivery, audits invocation, and returns accepted status or sanitized error without leaking secrets
   - [x] Go unit/httptest suites, docs/operations/smtp-deliverability.md, and live end-to-end inbox receipt from Render confirm actual email delivery across test endpoint and important notification triggers
+
+#### `[IMPLEMENTED]` `[FIX]` FIX-006: Enforce Real-Time & Server-Side Title Case Project Naming
+- **Objective:** Normalize project names strictly to Every-Word Title Case (with hyphen splits) in real time on frontend inputs and server-side on POST/PATCH APIs while leaving legacy DB rows untouched until edited
+- **Depends on:** None
+- **Completed at:** `2026-12-23T11:26:36Z`
+- **Acceptance Criteria:**
+  - [x] Shared Go and TypeScript strict Every-Word Title Case normalizer handles whitespace, mixed casing (e.g. InVentory sYsTEM -> Inventory System), and hyphens (direct-selling -> Direct-Selling)
+  - [x] CreateProjectDialog and ProjectSettingsPanel format Project Name in real time while preserving caret position and mid-typing spaces
+  - [x] Backend NormalizeProjectName auto-normalizes POST /api/projects and PATCH /api/projects/{projectId} payloads while enforcing 1..120 rune bounds and keeping archived confirmName exact-match intact
+  - [x] Go unit/handler tests, Vitest component/util tests, and E2E specs pass with full regression coverage
+
+#### `[IMPLEMENTED]` `[FIX]` FIX-007: Client-Friendly New Request Rich Text Editor & Request Type Help Popover
+- **Objective:** Replace the Markdown textarea and Write/Preview tabs in RequestFormDialog with a minimal zero-dependency Rich Text Editor (Headings, Normal text, Bold, Bulleted/Numbered lists, inline Popover Links) backed by sanitized Markdown, and add an inline circled ? Popover explaining all 6 Request Types in plain language
+- **Depends on:** None
+- **Completed at:** `2026-12-23T11:40:10Z`
+- **Acceptance Criteria:**
+  - [x] Zero-dependency Svelte 5 RichTextEditor replaces Markdown textarea and Write/Preview tabs in RequestFormDialog (Create & Edit modes) with only Heading (H2), Normal text, Bold, Bulleted list, Numbered list, and Link tools
+  - [x] Editor hydrates existing Markdown safely and serializes back to canonical Markdown compatible with backend SanitizeMarkdownDescription, strict CSP, and zero-{@html} SafeMarkdown rendering
+  - [x] Link button opens an inline Popover (reusing ui/popover) with http(s)-validated URL, optional display text, and Unlink action
+  - [x] Circled question mark icon inline beside Request type heading opens the existing Popover wrapper on hover, click, and keyboard focus with plain-English explanations of all 6 request types
+  - [x] Client onboarding tour copy in steps.ts and Vitest/E2E tests are updated and passing
+
+#### `[IMPLEMENTED]` `[FIX]` FIX-008: Responsive Multi-Line Project Name Sizing in Home Workspace Cards
+- **Objective:** Replace single-line truncate on Home (/) Workspace project card titles with responsive bold typography tiers that wrap cleanly and only clamp after 3 lines on excessively long names while preserving CardDescription styling
+- **Depends on:** None
+- **Completed at:** `2026-12-23T12:58:56Z`
+- **Acceptance Criteria:**
+  - [x] Home (/) Workspace project card titles dynamically apply bold typography tiers (<=28 chars: 16px, 29-55 chars: 14px wrapping, >55 chars: 13px with line-clamp-3 fallback and native title tooltip)
+  - [x] CardDescription styling, Archived badge alignment, card footer layout, and compact single-line AppSidebar/AppHeader titles remain preserved
+  - [x] Vitest unit tests verify length-tier styling, bold weight, wrapping, fallback clamp, and preserved CardDescription
 
 ### FEATURES — Post-MVP Features & Enhancements (`IMPLEMENTED`)
 **Milestone:** Incremental context-anchored product features.

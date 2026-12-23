@@ -15,6 +15,7 @@
 	import { Textarea } from '$lib/components/ui/textarea';
 	import { projectsStore } from '$lib/stores/projects.svelte';
 	import type { Project } from '$lib/types/domain';
+	import { applyTitleCaseToInput, normalizeProjectName } from '$lib/utils/projectName';
 
 	/** Maximum character lengths matching PostgreSQL chk_projects_* constraints. */
 	const MAX_NAME_LENGTH = 120;
@@ -35,8 +36,18 @@
 	let submitting = $state(false);
 	let validationError = $state<string | null>(null);
 
-	const trimmedNameLength = $derived(name.trim().length);
+	const trimmedNameLength = $derived(normalizeProjectName(name).length);
 	const descriptionLength = $derived(description.trim().length);
+
+	/**
+	 * Formats the project name input into real-time Title Case while preserving
+	 * caret position and intermediate/trailing spaces during typing.
+	 *
+	 * @param event - Native input event from the project name field.
+	 */
+	function handleNameInput(event: Event): void {
+		name = applyTitleCaseToInput(event.currentTarget as HTMLInputElement);
+	}
 
 	/** Resets form fields whenever the modal opens fresh. */
 	$effect(() => {
@@ -58,13 +69,13 @@
 			return;
 		}
 
-		const trimmedName = name.trim();
+		const normalizedName = normalizeProjectName(name);
 		const trimmedDescription = description.trim();
-		if (trimmedName.length === 0) {
+		if (normalizedName.length === 0) {
 			validationError = 'Project name is required.';
 			return;
 		}
-		if (trimmedName.length > MAX_NAME_LENGTH) {
+		if (normalizedName.length > MAX_NAME_LENGTH) {
 			validationError = `Project name must be ${MAX_NAME_LENGTH} characters or fewer.`;
 			return;
 		}
@@ -73,11 +84,12 @@
 			return;
 		}
 
+		name = normalizedName;
 		validationError = null;
 		submitting = true;
 		try {
 			const created = await projectsStore.createProject({
-				name: trimmedName,
+				name: normalizedName,
 				description: trimmedDescription
 			});
 			open = false;
@@ -116,6 +128,7 @@
 				<Input
 					id="create-project-name"
 					bind:value={name}
+					oninput={handleNameInput}
 					placeholder="e.g. Inventory System"
 					maxlength={MAX_NAME_LENGTH}
 					required

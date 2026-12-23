@@ -330,10 +330,10 @@ func TestPostgresProjectsRBACLifecycle_ReqoraApp(t *testing.T) {
 	}
 
 	// 8. Edit, Archive, block writes, Unarchive, re-Archive, and Hard-Delete Project A.
-	if rec := doReq(app, http.MethodPatch, "/api/projects/"+projAID.String(), &owner.ID, csrfToken, `{"name":"Inventory v2"}`); rec.Code != http.StatusOK {
-		t.Fatalf("edit project: %d %s", rec.Code, rec.Body.String())
+	if rec := doReq(app, http.MethodPatch, "/api/projects/"+projAID.String(), &owner.ID, csrfToken, `{"name":"Inventory v2"}`); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":"Inventory V2"`) {
+		t.Fatalf("edit project (expected Title Case Inventory V2): %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := doReq(app, http.MethodPost, "/api/projects/"+projAID.String()+"/delete", &owner.ID, csrfToken, `{"confirm_name":"Inventory v2"}`); rec.Code != http.StatusConflict {
+	if rec := doReq(app, http.MethodPost, "/api/projects/"+projAID.String()+"/delete", &owner.ID, csrfToken, `{"confirm_name":"Inventory V2"}`); rec.Code != http.StatusConflict {
 		t.Fatalf("expected 409 deleting active project, got %d", rec.Code)
 	}
 	if rec := doReq(app, http.MethodPost, "/api/projects/"+projAID.String()+"/archive", &owner.ID, csrfToken, ``); rec.Code != http.StatusOK {
@@ -348,7 +348,7 @@ func TestPostgresProjectsRBACLifecycle_ReqoraApp(t *testing.T) {
 	if rec := doReq(app, http.MethodPost, "/api/projects/"+projAID.String()+"/archive", &owner.ID, csrfToken, ``); rec.Code != http.StatusOK {
 		t.Fatalf("re-archive project: %d", rec.Code)
 	}
-	if rec := doReq(app, http.MethodPost, "/api/projects/"+projAID.String()+"/delete", &owner.ID, csrfToken, `{"confirm_name":"Inventory v2"}`); rec.Code != http.StatusNoContent {
+	if rec := doReq(app, http.MethodPost, "/api/projects/"+projAID.String()+"/delete", &owner.ID, csrfToken, `{"confirm_name":"Inventory V2"}`); rec.Code != http.StatusNoContent {
 		t.Fatalf("delete archived project under reqora_app: %d %s", rec.Code, rec.Body.String())
 	}
 

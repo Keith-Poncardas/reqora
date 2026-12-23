@@ -1,8 +1,8 @@
 ---
 artifact: project-context
 status: approved
-version: 3
-updated_at: '2026-12-23T05:01:44Z'
+version: 4
+updated_at: '2026-12-23T11:02:00Z'
 ---
 
 # Project Context
@@ -38,7 +38,7 @@ The system uses a simple, maintainable RBAC model with strict project-level acce
 
 ### 4.1 Multi-Project Management & Client Access Control
 - Support multiple distinct projects within one platform.
-- **Owner / Super Admin** creates projects, assigns Developers to projects, and manages shareable project invite links (e.g., sharing an "Inventory System" project).
+- **Owner / Super Admin** creates projects, assigns Developers to projects, and manages shareable project invite links (e.g., sharing an "Inventory System" project). Project names are automatically normalized to strict Title Case across both the frontend inputs and backend API (`POST`/`PATCH`) while existing stored records remain untouched until edited.
 - Clients open a project's shareable invite link, sign in with Google, and submit a project access request.
 - **Approval Gate:** Client access **must require explicit approval** before the client can join and view project resources. Both the **Owner / Super Admin** and **Developers assigned to that project** can approve or decline client access requests.
 - Each project isolates its own members, requests, notifications, and group chat.
@@ -56,7 +56,7 @@ The system uses a simple, maintainable RBAC model with strict project-level acce
   - **Improvements**
   - **General Concerns**
   - **Other** project-related requests
-- **Request Fields:** Title, plain/basic Markdown description, request type, optional reference URL/page, and **per-request comments** for request-specific clarification (in addition to the project-wide group chat).
+- **Request Fields:** Title, rich-text-authored description (composed via a minimal client-friendly Rich Text Editor with Headings, Normal text, Bold, Bulleted/Numbered lists, and `http(s)` Links, stored and rendered as sanitized basic Markdown), request type (with an inline plain-language help guide), optional reference URL/page, and **per-request comments** for request-specific clarification (in addition to the project-wide group chat).
 - **No File Uploads in v1:** Screenshot/file attachments are intentionally excluded from v1 to keep architecture lightweight and avoid third-party object storage dependencies on Render's ephemeral filesystem (clients can paste reference URLs if needed).
 - **Visibility & Editing Rules:**
   - All approved clients in a project can view **all** requests on that project's Kanban board (preventing duplicate submissions across team members).

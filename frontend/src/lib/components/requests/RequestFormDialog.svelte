@@ -2,13 +2,14 @@
 	import { untrack } from 'svelte';
 	import Bug from '@lucide/svelte/icons/bug';
 	import CircleDot from '@lucide/svelte/icons/circle-dot';
+	import CircleQuestionMark from '@lucide/svelte/icons/circle-question-mark';
 	import MessageSquare from '@lucide/svelte/icons/message-square';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import TrendingUp from '@lucide/svelte/icons/trending-up';
 	import Wrench from '@lucide/svelte/icons/wrench';
 	import { toast } from 'svelte-sonner';
 	import { ApiError } from '$lib/api/client';
-	import SafeMarkdown from '$lib/components/requests/SafeMarkdown.svelte';
+	import RichTextEditor from '$lib/components/requests/RichTextEditor.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import {
 		Dialog,
@@ -20,7 +21,7 @@
 	} from '$lib/components/ui/dialog';
 	import { Input } from '$lib/components/ui/input';
 	import { Label } from '$lib/components/ui/label';
-	import { Textarea } from '$lib/components/ui/textarea';
+	import { Popover, PopoverContent, PopoverTrigger } from '$lib/components/ui/popover';
 	import { onboardingStore } from '$lib/stores/onboarding.svelte';
 	import { requestsStore } from '$lib/stores/requests.svelte';
 	import {
@@ -35,6 +36,16 @@
 	/** Field length caps matching PostgreSQL chk_requests_* constraints. */
 	const MAX_TITLE_LENGTH = 200;
 	const MAX_DESCRIPTION_LENGTH = 10000;
+
+	/** Plain-English descriptions explaining each Request Type for non-technical clients. */
+	const REQUEST_TYPE_EXPLANATIONS: Record<RequestType, string> = {
+		bug_report: "Something isn't working properly, looks broken, or shows an error.",
+		feature_request: "A brand-new capability or page you'd like added to the project.",
+		quick_fix: 'A small, fast adjustment like fixing a typo, label, or minor detail.',
+		improvement: 'Making an existing feature easier, faster, or better to use.',
+		general_concern: "A question, worry, or feedback that isn't a specific bug or new feature.",
+		other: "Anything else that doesn't neatly fit the categories above."
+	};
 
 	/**
 	 * Accessible Create / Edit Request modal for Reqora.
@@ -60,14 +71,76 @@
 	let description = $state('');
 	let requestType = $state<RequestType>('bug_report');
 	let referenceUrl = $state('');
-	let descriptionTab = $state<'write' | 'preview'>('write');
 	let submitting = $state(false);
 	let formError = $state<string | null>(null);
 	let urlError = $state<string | null>(null);
+	let descriptionEditor = $state<{ focus: () => void } | null>(null);
+
+	// Request Type help Popover state (supports desktop hover + click pin + keyboard/Escape)
+	let typeHelpHoverOpen = $state(false);
+	let typeHelpPinnedOpen = $state(false);
+	let typeHelpCloseTimer: ReturnType<typeof setTimeout> | null = null;
+	const typeHelpOpen = $derived(typeHelpPinnedOpen || typeHelpHoverOpen);
 
 	const isEditMode = $derived(editingRequest !== null);
 	const trimmedTitleLength = $derived(title.trim().length);
 	const trimmedDescriptionLength = $derived(description.trim().length);
+
+	/** Cancels any pending hover-close delay on the Request Type help popover. */
+	function clearTypeHelpCloseTimer(): void {
+		if (typeHelpCloseTimer !== null) {
+			clearTimeout(typeHelpCloseTimer);
+			typeHelpCloseTimer = null;
+		}
+	}
+
+	/** Opens the Request Type help popover on desktop pointer hover. */
+	function handleTypeHelpPointerEnter(event: PointerEvent): void {
+		if (event.pointerType === 'touch') return;
+		clearTypeHelpCloseTimer();
+		typeHelpHoverOpen = true;
+	}
+
+	/** Closes hover-opened Request Type help after a brief delay so pointers can move into content. */
+	function handleTypeHelpPointerLeave(event: PointerEvent): void {
+		if (event.pointerType === 'touch') return;
+		clearTypeHelpCloseTimer();
+		typeHelpCloseTimer = setTimeout(() => {
+			typeHelpHoverOpen = false;
+			typeHelpCloseTimer = null;
+		}, 140);
+	}
+
+	/** Pins or closes the Request Type help popover when clicked or activated via keyboard. */
+	function handleTypeHelpClick(event: MouseEvent): void {
+		event.preventDefault();
+		clearTypeHelpCloseTimer();
+		if (typeHelpPinnedOpen) {
+			typeHelpPinnedOpen = false;
+			typeHelpHoverOpen = false;
+		} else {
+			typeHelpPinnedOpen = true;
+		}
+	}
+
+	/** Syncs Escape or outside-click dismissal from Bits UI Popover back into local state. */
+	function handleTypeHelpOpenChange(nextOpen: boolean): void {
+		if (!nextOpen) {
+			clearTypeHelpCloseTimer();
+			typeHelpPinnedOpen = false;
+			typeHelpHoverOpen = false;
+		}
+	}
+
+	/** Clears any pending hover timeout when the modal closes or unmounts. */
+	$effect(() => {
+		if (!open) {
+			clearTypeHelpCloseTimer();
+			typeHelpHoverOpen = false;
+			typeHelpPinnedOpen = false;
+		}
+		return () => clearTypeHelpCloseTimer();
+	});
 
 	/** Hydrates or resets form fields whenever the modal transitions to open. */
 	$effect(() => {
@@ -79,7 +152,6 @@
 				description = target?.description ?? '';
 				requestType = target?.request_type ?? 'bug_report';
 				referenceUrl = target?.reference_url ?? '';
-				descriptionTab = 'write';
 				formError = null;
 				urlError = null;
 			});
@@ -188,9 +260,53 @@
 		</DialogHeader>
 
 		<form onsubmit={handleSubmit} class="space-y-4" novalidate>
-			<!-- Request Type Selector (all 6 canonical types; zero priority controls) -->
+			<!-- Request Type Selector (all 6 canonical types + plain-English help popover; zero priority controls) -->
 			<fieldset class="space-y-2" data-tour="request-form-type" disabled={submitting}>
-				<legend class="text-body-sm font-medium text-foreground">Request type</legend>
+				<legend class="sr-only">Request type</legend>
+				<div class="flex items-center gap-1.5">
+					<span class="text-body-sm font-medium text-foreground">Request type</span>
+					<Popover open={typeHelpOpen} onOpenChange={handleTypeHelpOpenChange}>
+						<PopoverTrigger>
+							{#snippet child({ props })}
+								<button
+									{...props}
+									type="button"
+									aria-label="What do the request types mean?"
+									title="Learn what each request type means"
+									onpointerenter={handleTypeHelpPointerEnter}
+									onpointerleave={handleTypeHelpPointerLeave}
+									onclick={handleTypeHelpClick}
+									class="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors duration-100 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+								>
+									<CircleQuestionMark class="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+								</button>
+							{/snippet}
+						</PopoverTrigger>
+						<PopoverContent
+							align="start"
+							side="bottom"
+							onpointerenter={handleTypeHelpPointerEnter}
+							onpointerleave={handleTypeHelpPointerLeave}
+							class="w-80 max-w-[calc(100vw-2rem)] p-3.5"
+						>
+							<div class="space-y-2.5" data-slot="request-type-help-popover">
+								<p class="text-caption font-semibold text-foreground">
+									Which request type should I pick?
+								</p>
+								<dl class="space-y-2 text-caption">
+									{#each REQUEST_TYPES as typeOption (typeOption)}
+										<div>
+											<dt class="font-medium text-foreground">{REQUEST_TYPE_LABELS[typeOption]}</dt>
+											<dd class="text-muted-foreground">
+												{REQUEST_TYPE_EXPLANATIONS[typeOption]}
+											</dd>
+										</div>
+									{/each}
+								</dl>
+							</div>
+						</PopoverContent>
+					</Popover>
+				</div>
 				<div
 					role="radiogroup"
 					aria-label="Request type"
@@ -247,74 +363,29 @@
 				/>
 			</div>
 
-			<!-- Basic Markdown Description with Safe Write / Preview tabs -->
+			<!-- Client-Friendly Rich Text Description (stored as sanitized Markdown) -->
 			<div class="space-y-1.5" data-tour="request-form-description">
 				<div class="flex flex-wrap items-center justify-between gap-2">
-					<Label for="request-form-description">Description</Label>
-					<div class="flex items-center gap-3">
-						<div
-							role="tablist"
-							aria-label="Description editor mode"
-							class="inline-flex rounded-md border border-border bg-muted p-0.5"
-						>
-							<button
-								type="button"
-								role="tab"
-								aria-selected={descriptionTab === 'write'}
-								onclick={() => (descriptionTab = 'write')}
-								class={cn(
-									'cursor-pointer rounded-sm px-2.5 py-1 text-caption transition-colors duration-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-									descriptionTab === 'write'
-										? 'bg-background text-foreground'
-										: 'text-muted-foreground hover:text-foreground'
-								)}
-							>
-								Write
-							</button>
-							<button
-								type="button"
-								role="tab"
-								aria-selected={descriptionTab === 'preview'}
-								onclick={() => (descriptionTab = 'preview')}
-								class={cn(
-									'cursor-pointer rounded-sm px-2.5 py-1 text-caption transition-colors duration-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-									descriptionTab === 'preview'
-										? 'bg-background text-foreground'
-										: 'text-muted-foreground hover:text-foreground'
-								)}
-							>
-								Preview
-							</button>
-						</div>
-						<span class="tabular-nums text-caption text-muted-foreground">
-							{trimmedDescriptionLength}/{MAX_DESCRIPTION_LENGTH}
-						</span>
-					</div>
+					<Label
+						id="request-form-description-label"
+						for="request-form-description"
+						onclick={() => descriptionEditor?.focus()}
+					>
+						Description
+					</Label>
+					<span class="tabular-nums text-caption text-muted-foreground">
+						{trimmedDescriptionLength}/{MAX_DESCRIPTION_LENGTH}
+					</span>
 				</div>
 
-				{#if descriptionTab === 'write'}
-					<Textarea
-						id="request-form-description"
-						bind:value={description}
-						placeholder="Describe what you need or steps to reproduce. Basic Markdown supported (**bold**, *italic*, - lists, `code`, [links](https://...))."
-						rows={6}
-						maxlength={MAX_DESCRIPTION_LENGTH}
-						required
-						disabled={submitting}
-						aria-invalid={formError && trimmedDescriptionLength === 0 ? 'true' : undefined}
-					/>
-				{:else}
-					<div
-						data-slot="markdown-preview"
-						class="min-h-36 rounded-md border border-border bg-muted/40 p-3"
-					>
-						{#if trimmedDescriptionLength === 0}
-							<p class="text-body-sm text-muted-foreground">Nothing to preview yet.</p>
-						{:else}
-							<SafeMarkdown content={description} />
-						{/if}
-					</div>
-				{/if}
+				<RichTextEditor
+					bind:this={descriptionEditor}
+					id="request-form-description"
+					ariaLabelledBy="request-form-description-label"
+					bind:value={description}
+					disabled={submitting}
+					invalid={Boolean(formError && trimmedDescriptionLength === 0)}
+				/>
 			</div>
 
 			<!-- Optional Reference URL (inert http(s) only; zero file uploads in v1) -->

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -258,18 +259,52 @@ func (u PlatformUser) ToDTO() PlatformUserDTO {
 	}
 }
 
-// NormalizeProjectName trims surrounding whitespace and enforces PostgreSQL's
-// chk_projects_name bounds (1..120 Unicode runes).
+// TitleCaseProjectName formats raw into strict every-word Title Case across
+// whitespace and hyphen boundaries while preserving spacing, digits, and
+// punctuation cleanly (for example, "InVentory sYsTEM" -> "Inventory System",
+// "direct-selling" -> "Direct-Selling", "client's portal" -> "Client's Portal").
+func TitleCaseProjectName(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.Grow(len(raw))
+	atWordStart := true
+	for _, r := range raw {
+		switch {
+		case unicode.IsSpace(r) || r == '-':
+			b.WriteRune(r)
+			atWordStart = true
+		case unicode.IsLetter(r):
+			if atWordStart {
+				b.WriteRune(unicode.ToUpper(r))
+				atWordStart = false
+			} else {
+				b.WriteRune(unicode.ToLower(r))
+			}
+		case unicode.IsNumber(r):
+			b.WriteRune(r)
+			atWordStart = false
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// NormalizeProjectName trims surrounding whitespace, applies strict every-word
+// Title Case formatting, and enforces PostgreSQL's chk_projects_name bounds
+// (1..120 Unicode runes).
 func NormalizeProjectName(raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
-	n := utf8.RuneCountInString(trimmed)
-	if n == 0 {
+	if utf8.RuneCountInString(trimmed) == 0 {
 		return "", &ValidationError{Message: "Project name is required."}
 	}
-	if n > MaxProjectNameRunes {
+	normalized := TitleCaseProjectName(trimmed)
+	if utf8.RuneCountInString(normalized) > MaxProjectNameRunes {
 		return "", &ValidationError{Message: "Project name must be 120 characters or fewer."}
 	}
-	return trimmed, nil
+	return normalized, nil
 }
 
 // NormalizeProjectDescription trims surrounding whitespace and enforces

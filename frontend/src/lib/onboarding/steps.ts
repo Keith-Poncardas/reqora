@@ -106,7 +106,7 @@ export const ONBOARDING_STEPS: readonly OnboardingStepDefinition[] = [
 		phase: 'required',
 		title: 'Choose the type of request',
 		summary:
-			'These six options tell your team what kind of help you need — Bug Report, Feature Request, Quick Fix, Improvement, General Concern, or Other.',
+			'These six options tell your team what kind of help you need — Bug Report, Feature Request, Quick Fix, Improvement, General Concern, or Other. Hover or click the ? icon beside Request type anytime for a simple explanation of each option.',
 		actionHint: 'Pick the option that fits best (or keep the current selection), then click Next.',
 		outcome: 'Your chosen type appears as a clear label on your request so your team knows how to help right away.',
 		targetSelectors: ['[data-tour="request-form-type"]'],
@@ -134,8 +134,8 @@ export const ONBOARDING_STEPS: readonly OnboardingStepDefinition[] = [
 		phase: 'required',
 		title: 'Describe what you need',
 		summary:
-			'Use the Description box to explain what happened or what you would like built. You can also click Preview to check how your text looks before sending.',
-		actionHint: 'Review the Description box and Write / Preview buttons, then click Next.',
+			'Use the Description editor to explain what happened or what you would like built. Use the simple formatting buttons at the top to add headings, bold text, lists, or links — your text updates visually as you write.',
+		actionHint: 'Review the Description editor and formatting buttons, then click Next.',
 		outcome: 'Clear details help your developer team understand your request faster with fewer follow-up questions.',
 		targetSelectors: ['[data-tour="request-form-description"]'],
 		preferredPlacement: 'top',

@@ -1,10 +1,10 @@
 ---
 artifact: database-architecture
 status: approved
-version: 3
-updated_at: '2026-12-23T05:04:58Z'
+version: 4
+updated_at: '2026-12-23T11:02:29Z'
 upstream_hashes:
-  project_context: 4f67de487e76345cb3affb7b854a8a3aaa74069ad9e595315e57d471212d5672
+  project_context: f33411d79f7f6354e36942368c1269c97007125d14b289a848145f65c3a144c8
 ---
 
 # Database Architecture — Reqora
