@@ -307,6 +307,7 @@
 
 <section
 	aria-label="Project Kanban board"
+	data-tour="kanban-board-area"
 	class="flex min-h-0 flex-1 flex-col gap-4 p-4 md:overflow-hidden md:px-6 md:pt-6 md:pb-2"
 >
 	<!-- Archived read-only banner (docs/design/design-system.md Section 6.2) -->
@@ -411,6 +412,7 @@
 	{:else if requestsStore.requests.length === 0}
 		<div
 			data-slot="requests-empty-state"
+			data-tour="requests-empty-state"
 			class="mx-auto flex w-full max-w-md flex-col items-center px-4 py-20 text-center"
 		>
 			<div

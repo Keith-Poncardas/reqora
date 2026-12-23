@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authStore } from '$lib/stores/auth.svelte';
 import { commentsStore } from '$lib/stores/comments.svelte';
+import { invitesStore } from '$lib/stores/invites.svelte';
 import { notificationsStore } from '$lib/stores/notifications.svelte';
 import { projectsStore } from '$lib/stores/projects.svelte';
 import {
@@ -725,5 +726,222 @@ describe('realtimeStore', () => {
 		playSpy.mockRestore();
 		soundStore.resetForTests();
 		notificationsStore.reset();
+	});
+
+	it('force-refreshes cached projects on project.access_granted and coalesces paired access_approved notification', async () => {
+		// Client already loaded dashboard with 0 approved projects (loaded === true).
+		projectsStore.loaded = true;
+		projectsStore.projects = [];
+
+		let projectsFetchCount = 0;
+		const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+			const url = String(input);
+			if (url === '/api/auth/ws-ticket') {
+				return new Response(
+					JSON.stringify({
+						ticket: 'grant-tok',
+						expires_at: '2026-12-23T06:01:00Z',
+						ws_path: '/api/ws'
+					}),
+					{ status: 201, headers: { 'Content-Type': 'application/json' } }
+				);
+			}
+			if (url === '/api/projects') {
+				projectsFetchCount++;
+				return new Response(
+					JSON.stringify({
+						projects: [
+							{
+								id: 'proj-new-1',
+								name: 'Inventory System',
+								description: 'Newly approved',
+								created_by: 'user-owner-1',
+								archived_at: null,
+								created_at: '2026-12-22T00:00:00Z',
+								updated_at: '2026-12-23T05:00:00Z',
+								my_role: 'client',
+								member_count: 2
+							}
+						]
+					}),
+					{ status: 200, headers: { 'Content-Type': 'application/json' } }
+				);
+			}
+			return new Response('{}', { status: 404 });
+		});
+
+		realtimeStore.connect({
+			fetchImpl: fetchMock,
+			WebSocketCtor: MockWebSocket
+		});
+		await flushMicrotasks();
+		const sock = MockWebSocket.instances[0]!;
+		sock.emitOpen();
+
+		// Server pushes project.access_granted followed immediately by notification.created (access_approved).
+		sock.emitJSON({
+			type: 'project.access_granted',
+			project_id: 'proj-new-1',
+			timestamp: '2026-12-23T05:01:00Z',
+			payload: {
+				project_id: 'proj-new-1',
+				project_name: 'Inventory System',
+				request_id: 'ar-1'
+			}
+		});
+		sock.emitJSON({
+			type: 'notification.created',
+			project_id: 'proj-new-1',
+			timestamp: '2026-12-23T05:01:00Z',
+			payload: {
+				notification: {
+					id: 'notif-approved-1',
+					project_id: 'proj-new-1',
+					project_name: 'Inventory System',
+					actor_id: 'user-owner-1',
+					actor_name: 'Alex Owner',
+					actor_avatar_url: '',
+					type: 'access_approved',
+					title: 'Access approved for Inventory System',
+					body: 'Your access request was approved.',
+					entity_type: 'project',
+					entity_id: 'proj-new-1',
+					read_at: null,
+					created_at: '2026-12-23T05:01:00Z'
+				},
+				unread_count: 1
+			}
+		});
+		await flushMicrotasks();
+
+		expect(projectsStore.projects.map((p) => p.id)).toEqual(['proj-new-1']);
+		// Paired frames coalesce into a single forced GET /api/projects call.
+		expect(projectsFetchCount).toBe(1);
+	});
+
+	it('force-refreshes pending approvals and projects for Owners/Developers on access_request sync and reconnect catch-up', async () => {
+		invitesStore.resetForTests();
+		authStore.user = {
+			id: 'user-owner-1',
+			email: 'owner@example.com',
+			full_name: 'Alex Owner',
+			avatar_url: '',
+			global_role: 'owner',
+			email_notifications_enabled: true,
+			created_at: '2026-12-22T00:00:00Z'
+		};
+		invitesStore.pendingLoaded = true;
+		invitesStore.pendingCount = 0;
+		projectsStore.loaded = true;
+		projectsStore.projects = [];
+
+		let ticketSeq = 0;
+		let pendingFetchCount = 0;
+		let projectFetchCount = 0;
+		const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+			const url = String(input);
+			if (url === '/api/auth/ws-ticket') {
+				ticketSeq++;
+				return new Response(
+					JSON.stringify({
+						ticket: `owner-tok-${ticketSeq}`,
+						expires_at: '2026-12-23T06:01:00Z',
+						ws_path: '/api/ws'
+					}),
+					{ status: 201, headers: { 'Content-Type': 'application/json' } }
+				);
+			}
+			if (url === '/api/access-requests/pending') {
+				pendingFetchCount++;
+				return new Response(
+					JSON.stringify({
+						access_requests: [
+							{
+								id: 'ar-live-1',
+								project_id: 'proj-1',
+								project_name: 'Inventory System',
+								user_id: 'user-client-2',
+								email: 'c2@example.com',
+								full_name: 'Client Two',
+								avatar_url: '',
+								status: 'pending',
+								reviewed_by: null,
+								reviewed_at: null,
+								created_at: '2026-12-23T05:02:00Z'
+							}
+						],
+						total_count: 1
+					}),
+					{ status: 200, headers: { 'Content-Type': 'application/json' } }
+				);
+			}
+			if (url === '/api/projects') {
+				projectFetchCount++;
+				return new Response(
+					JSON.stringify({
+						projects: [
+							{
+								id: 'proj-1',
+								name: 'Inventory System',
+								description: '',
+								created_by: 'user-owner-1',
+								archived_at: null,
+								created_at: '2026-12-22T00:00:00Z',
+								updated_at: '2026-12-23T05:02:00Z',
+								my_role: 'owner',
+								member_count: 3
+							}
+						]
+					}),
+					{ status: 200, headers: { 'Content-Type': 'application/json' } }
+				);
+			}
+			if (url === '/api/notifications/unread-count') {
+				return new Response(JSON.stringify({ unread_count: 1, server_time: '2026-12-23T05:02:00Z' }), {
+					status: 200,
+					headers: { 'Content-Type': 'application/json' }
+				});
+			}
+			return new Response('{}', { status: 404 });
+		});
+
+		realtimeStore.connect({
+			fetchImpl: fetchMock,
+			WebSocketCtor: MockWebSocket,
+			backoffScheduleMs: [200],
+			jitterFn: () => 0.5
+		});
+		await flushMicrotasks();
+		const sock1 = MockWebSocket.instances[0]!;
+		sock1.emitOpen();
+
+		sock1.emitJSON({
+			type: 'access_request.created',
+			project_id: 'proj-1',
+			timestamp: '2026-12-23T05:02:00Z',
+			payload: {
+				request_id: 'ar-live-1',
+				project_id: 'proj-1',
+				project_name: 'Inventory System',
+				user_id: 'user-client-2',
+				status: 'pending'
+			}
+		});
+		await flushMicrotasks();
+		expect(invitesStore.pendingCount).toBe(1);
+		expect(pendingFetchCount).toBe(1);
+
+		// Reconnect catch-up reconciles both projectsStore and invitesStore.
+		sock1.emitClose(1006, 'network drop');
+		await vi.advanceTimersByTimeAsync(250);
+		await flushMicrotasks();
+		MockWebSocket.instances[1]!.emitOpen();
+		await flushMicrotasks();
+
+		expect(projectFetchCount).toBeGreaterThanOrEqual(1);
+		expect(pendingFetchCount).toBeGreaterThanOrEqual(2);
+		expect(projectsStore.projects[0]?.member_count).toBe(3);
+
+		invitesStore.resetForTests();
 	});
 });

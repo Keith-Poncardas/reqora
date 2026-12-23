@@ -126,6 +126,28 @@ type WSConfig struct {
 	RateLimitTicketBurst    int
 }
 
+// EmailTransportMode selects how Reqora delivers outbound transactional emails.
+type EmailTransportMode string
+
+const (
+	// EmailTransportAuto prefers Gmail REST API over HTTPS when
+	// GMAIL_REFRESH_TOKEN is configured, otherwise falls back to SMTP when
+	// SMTP_HOST is set, or noop when unconfigured.
+	EmailTransportAuto EmailTransportMode = "auto"
+	// EmailTransportGmailAPI delivers MIME emails over HTTPS port 443 via
+	// Google's Gmail REST API (unblocked on Render Free Tier).
+	EmailTransportGmailAPI EmailTransportMode = "gmail_api"
+	// EmailTransportSMTP delivers emails via standard TCP SMTP (wneessen/go-mail).
+	EmailTransportSMTP EmailTransportMode = "smtp"
+	// EmailTransportNoop explicitly disables outbound email delivery.
+	EmailTransportNoop EmailTransportMode = "noop"
+
+	// DefaultGmailTokenURL is Google's OAuth 2.0 token refresh endpoint.
+	DefaultGmailTokenURL = "https://oauth2.googleapis.com/token"
+	// DefaultGmailSendURL is Google's Gmail REST API message send endpoint.
+	DefaultGmailSendURL = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"
+)
+
 // SMTPTLSMode controls transport encryption when connecting to an external
 // SMTP relay via github.com/wneessen/go-mail.
 type SMTPTLSMode string
@@ -139,9 +161,11 @@ const (
 	SMTPTLSModeNone SMTPTLSMode = "none"
 )
 
-// SMTPConfig holds provider-agnostic free SMTP delivery, offline-only debounce
-// window, bounded async worker pool, and email deep-link settings for cmd/api.
+// SMTPConfig holds provider-agnostic free SMTP and HTTPS Gmail API delivery,
+// offline-only debounce window, bounded async worker pool, retry count, and
+// email deep-link settings for cmd/api.
 type SMTPConfig struct {
+	Transport         EmailTransportMode
 	Host              string
 	Port              int
 	Username          string
@@ -153,12 +177,47 @@ type SMTPConfig struct {
 	DebounceWindow    time.Duration
 	WorkerConcurrency int
 	QueueSize         int
+	MaxRetries        int
 	AppPublicURL      string
+
+	// HTTPS Gmail REST API settings (zero-dependency Render Free-Tier transport).
+	GmailClientID     string
+	GmailClientSecret string
+	GmailRefreshToken string
+	GmailTokenURL     string
+	GmailSendURL      string
 }
 
-// Enabled reports whether an external SMTP relay is configured.
+// ResolvedTransport returns the effective concrete delivery transport
+// ("gmail_api", "smtp", or "noop") resolved from Transport and credentials.
+func (c SMTPConfig) ResolvedTransport() EmailTransportMode {
+	switch c.Transport {
+	case EmailTransportNoop:
+		return EmailTransportNoop
+	case EmailTransportGmailAPI:
+		if strings.TrimSpace(c.GmailRefreshToken) != "" {
+			return EmailTransportGmailAPI
+		}
+		return EmailTransportNoop
+	case EmailTransportSMTP:
+		if strings.TrimSpace(c.Host) != "" {
+			return EmailTransportSMTP
+		}
+		return EmailTransportNoop
+	default:
+		if strings.TrimSpace(c.GmailRefreshToken) != "" {
+			return EmailTransportGmailAPI
+		}
+		if strings.TrimSpace(c.Host) != "" {
+			return EmailTransportSMTP
+		}
+		return EmailTransportNoop
+	}
+}
+
+// Enabled reports whether an active outbound email transport is configured.
 func (c SMTPConfig) Enabled() bool {
-	return strings.TrimSpace(c.Host) != ""
+	return c.ResolvedTransport() != EmailTransportNoop
 }
 
 // SecurityAlertConfig holds sliding-window thresholds and cooldown timings for
@@ -329,7 +388,7 @@ func LoadAPI(getenv func(string) string) (APIConfig, error) {
 		return APIConfig{}, err
 	}
 
-	smtpCfg, err := loadSMTPConfig(getenv, env, allowedOrigins)
+	smtpCfg, err := loadSMTPConfig(getenv, env, allowedOrigins, authCfg)
 	if err != nil {
 		return APIConfig{}, err
 	}
@@ -464,6 +523,8 @@ func (c APIConfig) SafeSummary() map[string]any {
 		"ws_inbound_burst":                      c.WS.InboundBurst,
 		"rate_limit_ws_ticket_per_min":          c.WS.RateLimitTicketPerMin,
 		"rate_limit_ws_ticket_burst":            c.WS.RateLimitTicketBurst,
+		"email_transport":                       string(c.SMTP.ResolvedTransport()),
+		"gmail_api_configured":                  c.SMTP.ResolvedTransport() == EmailTransportGmailAPI,
 		"smtp_configured":                       c.SMTP.Enabled(),
 		"smtp_port":                             c.SMTP.Port,
 		"smtp_tls_mode":                         string(c.SMTP.TLSMode),
@@ -471,6 +532,7 @@ func (c APIConfig) SafeSummary() map[string]any {
 		"smtp_debounce_window":                  c.SMTP.DebounceWindow.String(),
 		"smtp_worker_concurrency":               c.SMTP.WorkerConcurrency,
 		"smtp_queue_size":                       c.SMTP.QueueSize,
+		"smtp_max_retries":                      c.SMTP.MaxRetries,
 		"app_public_endpoint_configured":        c.SMTP.AppPublicURL != "",
 		"security_alert_window":                 c.SecurityAlerts.Window.String(),
 		"security_alert_cooldown":               c.SecurityAlerts.Cooldown.String(),
@@ -520,9 +582,15 @@ func loadSecurityAlertConfig(getenv func(string) string) (SecurityAlertConfig, e
 }
 
 // loadSMTPConfig reads and validates provider-agnostic SMTP_* variables,
-// offline debounce window, bounded async queue settings, and APP_PUBLIC_URL.
-// When SMTP_HOST is empty, SMTP runs cleanly in disabled no-op mode.
-func loadSMTPConfig(getenv func(string) string, env Env, allowedOrigins []string) (SMTPConfig, error) {
+// optional Gmail REST API HTTPS settings, offline debounce window, bounded
+// async queue/retry settings, and APP_PUBLIC_URL. When neither Gmail API nor
+// SMTP_HOST is configured, email delivery runs cleanly in disabled no-op mode.
+func loadSMTPConfig(getenv func(string) string, env Env, allowedOrigins []string, authCfg AuthConfig) (SMTPConfig, error) {
+	transport, err := parseEmailTransportMode(getenv("EMAIL_TRANSPORT"))
+	if err != nil {
+		return SMTPConfig{}, err
+	}
+
 	host := strings.TrimSpace(getenv("SMTP_HOST"))
 	if host != "" && strings.ContainsAny(host, "/:@ \t\r\n") {
 		return SMTPConfig{}, errors.New("invalid SMTP_HOST: must be a bare hostname without scheme, path, or port")
@@ -539,16 +607,62 @@ func loadSMTPConfig(getenv func(string) string, env Env, allowedOrigins []string
 		return SMTPConfig{}, errors.New("SMTP_USER and SMTP_PASS must either both be set or both be empty")
 	}
 
+	gmailRefreshToken := strings.TrimSpace(getenv("GMAIL_REFRESH_TOKEN"))
+	gmailClientID := strings.TrimSpace(getenv("GMAIL_CLIENT_ID"))
+	if gmailClientID == "" {
+		gmailClientID = strings.TrimSpace(authCfg.GoogleClientID)
+	}
+	gmailClientSecret := strings.TrimSpace(getenv("GMAIL_CLIENT_SECRET"))
+	if gmailClientSecret == "" {
+		gmailClientSecret = strings.TrimSpace(authCfg.GoogleClientSecret)
+	}
+	gmailTokenURL := strings.TrimSpace(getenv("GMAIL_TOKEN_URL"))
+	if gmailTokenURL == "" {
+		gmailTokenURL = DefaultGmailTokenURL
+	}
+	if err := validateHTTPURL("GMAIL_TOKEN_URL", gmailTokenURL, env == EnvProduction); err != nil {
+		return SMTPConfig{}, err
+	}
+	gmailSendURL := strings.TrimSpace(getenv("GMAIL_SEND_URL"))
+	if gmailSendURL == "" {
+		gmailSendURL = DefaultGmailSendURL
+	}
+	if err := validateHTTPURL("GMAIL_SEND_URL", gmailSendURL, env == EnvProduction); err != nil {
+		return SMTPConfig{}, err
+	}
+
 	fromAddr := strings.TrimSpace(getenv("SMTP_FROM"))
-	if host != "" {
+	if fromAddr != "" && !isValidEmailAddress(fromAddr) {
+		return SMTPConfig{}, errors.New("SMTP_FROM must be a valid email address")
+	}
+
+	// Validate explicit transport modes and active credentials.
+	if transport == EmailTransportGmailAPI {
+		if gmailRefreshToken == "" {
+			return SMTPConfig{}, errors.New("GMAIL_REFRESH_TOKEN is required when EMAIL_TRANSPORT=gmail_api")
+		}
+	}
+	if transport == EmailTransportSMTP {
+		if host == "" {
+			return SMTPConfig{}, errors.New("SMTP_HOST is required when EMAIL_TRANSPORT=smtp")
+		}
+	}
+
+	usesGmailAPI := (transport == EmailTransportGmailAPI) || (transport == EmailTransportAuto && gmailRefreshToken != "")
+	usesSMTP := (transport == EmailTransportSMTP) || (transport == EmailTransportAuto && host != "")
+
+	if usesGmailAPI {
+		if gmailClientID == "" || gmailClientSecret == "" {
+			return SMTPConfig{}, errors.New("GMAIL_CLIENT_ID/GMAIL_CLIENT_SECRET (or GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET) are required for gmail_api transport")
+		}
+		if fromAddr == "" {
+			return SMTPConfig{}, errors.New("SMTP_FROM is required when gmail_api email transport is enabled")
+		}
+	}
+	if usesSMTP && host != "" {
 		if fromAddr == "" {
 			return SMTPConfig{}, errors.New("SMTP_FROM is required when SMTP_HOST is set")
 		}
-		if !isValidEmailAddress(fromAddr) {
-			return SMTPConfig{}, errors.New("SMTP_FROM must be a valid email address")
-		}
-	} else if fromAddr != "" && !isValidEmailAddress(fromAddr) {
-		return SMTPConfig{}, errors.New("SMTP_FROM must be a valid email address")
 	}
 
 	fromName := strings.TrimSpace(getenv("SMTP_FROM_NAME"))
@@ -584,6 +698,11 @@ func loadSMTPConfig(getenv func(string) string, env Env, allowedOrigins []string
 		return SMTPConfig{}, err
 	}
 
+	maxRetries, err := parseIntInRange("SMTP_MAX_RETRIES", getenv("SMTP_MAX_RETRIES"), 3, 1, 5)
+	if err != nil {
+		return SMTPConfig{}, err
+	}
+
 	appPublicURL := strings.TrimRight(strings.TrimSpace(getenv("APP_PUBLIC_URL")), "/")
 	if appPublicURL == "" && len(allowedOrigins) > 0 {
 		appPublicURL = allowedOrigins[0]
@@ -595,6 +714,7 @@ func loadSMTPConfig(getenv func(string) string, env Env, allowedOrigins []string
 	}
 
 	return SMTPConfig{
+		Transport:         transport,
 		Host:              host,
 		Port:              port,
 		Username:          username,
@@ -606,8 +726,28 @@ func loadSMTPConfig(getenv func(string) string, env Env, allowedOrigins []string
 		DebounceWindow:    debounceWindow,
 		WorkerConcurrency: workerConcurrency,
 		QueueSize:         queueSize,
+		MaxRetries:        maxRetries,
 		AppPublicURL:      appPublicURL,
+		GmailClientID:     gmailClientID,
+		GmailClientSecret: gmailClientSecret,
+		GmailRefreshToken: gmailRefreshToken,
+		GmailTokenURL:     gmailTokenURL,
+		GmailSendURL:      gmailSendURL,
 	}, nil
+}
+
+// parseEmailTransportMode parses EMAIL_TRANSPORT (auto | gmail_api | smtp | noop).
+func parseEmailTransportMode(raw string) (EmailTransportMode, error) {
+	v := strings.ToLower(strings.TrimSpace(raw))
+	if v == "" {
+		return EmailTransportAuto, nil
+	}
+	switch EmailTransportMode(v) {
+	case EmailTransportAuto, EmailTransportGmailAPI, EmailTransportSMTP, EmailTransportNoop:
+		return EmailTransportMode(v), nil
+	default:
+		return "", errors.New("invalid EMAIL_TRANSPORT: must be auto, gmail_api, smtp, or noop")
+	}
 }
 
 // parseSMTPTLSMode parses SMTP_TLS_MODE (starttls | ssl | none) and blocks

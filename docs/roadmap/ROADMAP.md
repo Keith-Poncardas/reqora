@@ -3,11 +3,11 @@
 # Development Roadmap
 
 - **Roadmap Status:** `approved` (v2)
-- **Progress:** 23/24 specifications implemented (96%)
+- **Progress:** 27/28 specifications implemented (96%)
 
 | Status | Count |
 |---|---:|
-| IMPLEMENTED | 23 |
+| IMPLEMENTED | 27 |
 | IN PROGRESS | 1 |
 | PLANNED | 0 |
 | BLOCKED | 0 |
@@ -40,21 +40,25 @@ PHASE-5 — Security Operations, Full Verification & Production CI/CD  [STATUS: 
     [IMPLEMENTED] P5-S1 — Owner Audit Log Viewer & Suspicious-Activity SMTP Alerts
     [IMPLEMENTED] P5-S2 — Playwright E2E Suite, Security Verification, GitHub Actions CI/CD & Encrypted Backups
 
-FIXES — Bug Fixes & Maintenance  [STATUS: IMPLEMENTED]
+FIXES — Bug Fixes & Maintenance  [STATUS: IN PROGRESS]
     [IMPLEMENTED] FIX-001 — Sanitized PostgreSQL Connect Diagnostics and Dev DB Preflight
     [IMPLEMENTED] FIX-002 — Minimal OAuth Sign-In Card & Consistent Pre-Hydration Page Loader
     [IMPLEMENTED] FIX-003 — Consolidate Sidebar Footer Actions into Single Popover
+    [IMPLEMENTED] FIX-004 — Real-Time Project Visibility & Bidirectional Approval Sync
+    [IN PROGRESS] FIX-005 — Production HTTPS Email Delivery (Gmail API + SMTP), Retries & Observability
 
 FEATURES — Post-MVP Features & Enhancements  [STATUS: IMPLEMENTED]
     [IMPLEMENTED] FEAT-001 — Trello-Style Tactile Kanban Card Drag-and-Drop
     [IMPLEMENTED] FEAT-002 — Real-Time Notification Sounds for Group Chat and Notifications
     [IMPLEMENTED] FEAT-003 — Open-Source Project README & Local Setup Guide
+    [IMPLEMENTED] FEAT-008 — Automatic Render Free-Tier Server Wake-Up & Readiness Gate
+    [IMPLEMENTED] FEAT-009 — Interactive Guided Onboarding Tour for New Clients
 
-RELEASE-1 — Initial Release & Production Deployment  [STATUS: IN PROGRESS]
+RELEASE-1 — Initial Release & Production Deployment  [STATUS: IMPLEMENTED]
     [IMPLEMENTED] FEAT-004 — Initial Git Release & Repository Publishing
     [IMPLEMENTED] FEAT-005 — Production MCP Connections & Core Infrastructure Setup
     [IMPLEMENTED] FEAT-006 — Production Transactional SMTP & Deliverability Configuration
-    [IN PROGRESS] FEAT-007 — Production Deployment Cutover & End-to-End Verification
+    [IMPLEMENTED] FEAT-007 — Production Deployment Cutover & End-to-End Verification
 
 ```
 
@@ -213,7 +217,7 @@ RELEASE-1 — Initial Release & Production Deployment  [STATUS: IN PROGRESS]
   - [x] Non-production OAuth test stub is verified completely disabled when production build/env flags are active
   - [x] Encrypted daily backup workflow and documented restore drill execute cleanly against a test PostgreSQL database
 
-### FIXES — Bug Fixes & Maintenance (`IMPLEMENTED`)
+### FIXES — Bug Fixes & Maintenance (`IN PROGRESS`)
 **Milestone:** Verified bug fixes and regression safeguards.
 
 #### `[IMPLEMENTED]` `[FIX]` FIX-001: Sanitized PostgreSQL Connect Diagnostics and Dev DB Preflight
@@ -230,6 +234,28 @@ RELEASE-1 — Initial Release & Production Deployment  [STATUS: IN PROGRESS]
 - **Objective:** Bottom sidebar renders 3 separate square icon buttons crowding user profile and collapsed rail -> consolidate Settings, Theme, and Sign Out into one compact popover trigger reusing ui/popover PopoverContent
 - **Depends on:** None
 - **Completed at:** `2026-12-22T15:22:52Z`
+
+#### `[IMPLEMENTED]` `[FIX]` FIX-004: Real-Time Project Visibility & Bidirectional Approval Sync
+- **Objective:** Ensure newly approved projects immediately appear on the client dashboard, sidebar, and pending invite screen without manual reload, while synchronizing approval queues and member rosters across admin/developer tabs over the existing multiplexed WebSocket.
+- **Depends on:** None
+- **Completed at:** `2026-12-23T05:18:02Z`
+- **Acceptance Criteria:**
+  - [x] Client approval immediately surfaces the project on / and in AppSidebar without manual page refresh via forced projectsStore refresh and project.access_granted / notification.created handling in realtimeStore
+  - [x] ProjectsStore and InvitesStore enforce monotonic loadSeq guards preventing stale in-flight fetches from overwriting newer forced refreshes
+  - [x] realtimeStore.runReconnectCatchUp reconciles projectsStore and invitesStore after Render cold starts or transient disconnects
+  - [x] Authenticated clients waiting on /invite/[token] in pending state connect realtimeStore, auto-navigate to /projects/{projectId} with a toast on approval, and flip to declined in place on decline
+  - [x] Owners and assigned Developers receive real-time access_request.created and access_request.updated WS events keeping pending badges, /admin/approvals, and ProjectMembersPanel synchronized across tabs
+  - [x] Go and Vitest regression tests cover invite realtime hooks, forced refresh race guards, reconnect catch-up, and pending invite screen transitions
+
+#### `[IN PROGRESS]` `[FIX]` FIX-005: Production HTTPS Email Delivery (Gmail API + SMTP), Retries & Observability
+- **Objective:** Resolve Render Free-Tier outbound SMTP port 25/465/587 blocking by adding a zero-dependency Go stdlib Gmail REST API HTTPS transport behind mailer.Transport alongside existing GoMail SMTP, plus bounded retries, secret-free delivery observability, safe debounce handling, and a rate-limited Owner-only test-email endpoint.
+- **Depends on:** None
+- **Acceptance Criteria:**
+  - [ ] Zero-dependency Go stdlib GmailAPITransport delivers multipart RFC 2822 emails over HTTPS port 443 using narrow gmail.send OAuth2 refresh-token auth while preserving GoMailTransport (SMTP_*) via EMAIL_TRANSPORT=auto|gmail_api|smtp
+  - [ ] AsyncMailer performs bounded retries with backoff on transient failures, cancels cleanly on shutdown, and emits secret-free structured logs for delivery success, retry, failure, and skip/drop events
+  - [ ] notifications.Service inspects Enqueue results and avoids burning email_debounce_state slots when enqueueing is rejected
+  - [ ] Rate-limited Owner-only POST /api/admin/email/test executes synchronous transport delivery, audits invocation, and returns accepted status or sanitized error without leaking secrets
+  - [ ] Go unit/httptest suites, docs/operations/smtp-deliverability.md, and live end-to-end inbox receipt from Render confirm actual email delivery across test endpoint and important notification triggers
 
 ### FEATURES — Post-MVP Features & Enhancements (`IMPLEMENTED`)
 **Milestone:** Incremental context-anchored product features.
@@ -249,7 +275,27 @@ RELEASE-1 — Initial Release & Production Deployment  [STATUS: IN PROGRESS]
 - **Depends on:** None
 - **Completed at:** `2026-12-22T17:31:05Z`
 
-### RELEASE-1 — Initial Release & Production Deployment (`IN PROGRESS`)
+#### `[IMPLEMENTED]` `[FEATURE]` FEAT-008: Automatic Render Free-Tier Server Wake-Up & Readiness Gate
+- **Objective:** Harden GET /api/healthz (Cache-Control: no-store, Neon DB ping, polling-safe per-IP rate limit) and implement a singleton automatic backend readiness wake-up controller across all entry routes with zero-delay fast path when awake, sequential non-overlapping 2s->3s->4s polling, 8s per-probe timeouts, 90s max wait recovery UI, and jargon-free progressive copy on PageLoader.
+- **Depends on:** None
+- **Completed at:** `2026-12-23T03:49:26Z`
+- **Acceptance Criteria:**
+  - [x] GET /api/healthz returns Cache-Control: no-store, validates PostgreSQL readiness, and allows controlled wake-up polling without false 429s
+  - [x] All entry routes (/login, /invite/[token], /, /projects/*, /admin/*) automatically detect sleeping/unavailable backends, deduplicate wake-up probes, and proceed seamlessly once ready with zero manual refresh or clicks
+  - [x] Already-awake backends follow a zero-delay fast path without blocking normal app usage, and mid-session WebSocket drops continue using the 32px ConnectionBanner
+  - [x] Sequential non-overlapping 2s->3s->4s polling with 8s AbortController per-probe timeouts shows jargon-free progressive PageLoader copy and transitions cleanly to a Retry recovery state after 90s max wait
+
+#### `[IMPLEMENTED]` `[FEATURE]` FEAT-009: Interactive Guided Onboarding Tour for New Clients
+- **Objective:** Persist client onboarding progress and completion in PostgreSQL (backfilling existing users as completed) and build a zero-dependency, responsive Svelte 5 spotlight onboarding tour for new clients aligned with Reqora invariants (no priority fields, read-only Google profile), with non-skippable required steps, skippable optional steps, cross-session resume, and manual Replay support.
+- **Depends on:** None
+- **Completed at:** `2026-12-23T04:42:29Z`
+- **Acceptance Criteria:**
+  - [x] SQL migration 00002_client_onboarding.sql persists client onboarding state/progress across sessions and devices while backfilling existing users as completed so returning clients are never forced into the tour
+  - [x] Zero-dependency responsive Svelte 5 spotlight tour targets global_role=client exclusively, shows a brief non-blocking tip on / with 0 projects, and auto-launches on first entry into an active non-archived approved project
+  - [x] Required non-skippable steps cover Workspace overview, Navigation, interactive non-destructive RequestFormDialog walkthrough (Request Type, Title, Description, Optional Reference URL, Submit), 6-column Kanban & type filter, Request Details/Edit-Withdraw/Comments, and Group Chat + Notification Bell with plain-English copy
+  - [x] Optional individually skippable steps cover Appearance/Theme and Account Settings (Email mute & Notification sounds); completing all required steps permanently marks onboarding complete, interrupted required sessions resume cleanly, and Settings exposes a manual Replay Guided Tour action
+
+### RELEASE-1 — Initial Release & Production Deployment (`IMPLEMENTED`)
 **Milestone:** v1.0.0 GitHub Release published and Reqora live in production on Vercel, Render, Neon PostgreSQL, Google OAuth 2.0, Cloudflare Turnstile, and Brevo Free SMTP
 
 #### `[IMPLEMENTED]` `[FEATURE]` FEAT-004: Initial Git Release & Repository Publishing
@@ -282,11 +328,12 @@ RELEASE-1 — Initial Release & Production Deployment  [STATUS: IN PROGRESS]
   - [x] Exclusive Google OAuth 2.0 scope is preserved (notifications and security alerts only; zero local password reset flows) and future custom-domain SPF/DKIM/DMARC steps are documented
   - [x] Live transactional email delivery succeeds and is confirmed in Brevo delivery logs and recipient inbox
 
-#### `[IN PROGRESS]` `[FEATURE]` FEAT-007: Production Deployment Cutover & End-to-End Verification
+#### `[IMPLEMENTED]` `[FEATURE]` FEAT-007: Production Deployment Cutover & End-to-End Verification
 - **Objective:** Align frontend/vercel.json rewrite target with the live Render URL, disable Render/Vercel git auto-deploy so GitHub Actions ci.yml gates every release, configure production and db-backup.yml GitHub Actions secrets, run the gated production deployment, and verify live end-to-end flows.
 - **Depends on:** FEAT-006
+- **Completed at:** `2026-12-22T19:38:46Z`
 - **Acceptance Criteria:**
-  - [ ] frontend/vercel.json /api/* rewrite points to the live production Render backend URL and Render/Vercel git auto-deploy is disabled in favor of GitHub Actions ci.yml
-  - [ ] All required GitHub Actions secrets for ci.yml deploy and db-backup.yml (30-day encrypted artifact retention) are configured and gated deploy succeeds
-  - [ ] Production smoke tests pass: /api/healthz 200 OK, Google OAuth login & Owner bootstrap (poncardask03@gmail.com), Turnstile invite flow, live WebSocket Kanban/chat sync, and Brevo SMTP notification delivery
-  - [ ] Manual workflow_dispatch run of db-backup.yml succeeds and produces a verified encrypted .dump.age + .sha256 artifact
+  - [x] frontend/vercel.json /api/* rewrite points to the live production Render backend URL and Render/Vercel git auto-deploy is disabled in favor of GitHub Actions ci.yml
+  - [x] All required GitHub Actions secrets for ci.yml deploy and db-backup.yml (30-day encrypted artifact retention) are configured and gated deploy succeeds
+  - [x] Production smoke tests pass: /api/healthz 200 OK, Google OAuth login & Owner bootstrap (poncardask03@gmail.com), Turnstile invite flow, live WebSocket Kanban/chat sync, and Brevo SMTP notification delivery
+  - [x] Manual workflow_dispatch run of db-backup.yml succeeds and produces a verified encrypted .dump.age + .sha256 artifact

@@ -1,8 +1,11 @@
 package notifications
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"sort"
@@ -13,12 +16,14 @@ import (
 
 	"github.com/google/uuid"
 
+	"reqora/backend/internal/audit"
 	"reqora/backend/internal/auth"
 	"reqora/backend/internal/chat"
 	"reqora/backend/internal/config"
 	"reqora/backend/internal/invites"
 	"reqora/backend/internal/mailer"
 	"reqora/backend/internal/requests"
+	"reqora/backend/internal/security"
 )
 
 // --- Offline SQL / Scan Column-Count Parity Helpers ---
@@ -156,6 +161,7 @@ type memRepo struct {
 	users        map[uuid.UUID]Recipient
 	debounce     map[string]time.Time
 	claimCalls   int
+	releaseCalls int
 }
 
 func newMemRepo() *memRepo {
@@ -344,21 +350,59 @@ func (m *memRepo) GetProjectName(_ context.Context, projectID uuid.UUID) (string
 	return "Project", nil
 }
 
+func (m *memRepo) ReleaseEmailDebounce(_ context.Context, userID uuid.UUID, scopeKey string, claimedAt time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.releaseCalls++
+	key := userID.String() + "|" + scopeKey
+	if existing, ok := m.debounce[key]; ok && existing.Equal(claimedAt.UTC()) {
+		delete(m.debounce, key)
+	}
+	return nil
+}
+
 type fakeMailer struct {
-	mu      sync.Mutex
-	enabled bool
-	msgs    []mailer.Message
+	mu            sync.Mutex
+	enabled       bool
+	transportName string
+	rejectEnqueue bool
+	directErr     error
+	msgs          []mailer.Message
+	directMsgs    []mailer.Message
 }
 
 func (f *fakeMailer) Enabled() bool { return f.enabled }
-func (f *fakeMailer) Enqueue(msg mailer.Message) bool {
+func (f *fakeMailer) TransportName() string {
 	if !f.enabled {
+		return "noop"
+	}
+	if f.transportName != "" {
+		return f.transportName
+	}
+	return "gmail_api"
+}
+func (f *fakeMailer) Enqueue(msg mailer.Message) bool {
+	if !f.enabled || f.rejectEnqueue {
 		return false
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.msgs = append(f.msgs, msg)
 	return true
+}
+func (f *fakeMailer) SendDirect(_ context.Context, msg mailer.Message) (mailer.DeliveryResult, error) {
+	if !f.enabled {
+		return mailer.DeliveryResult{Transport: "noop"}, mailer.ErrMailerDisabled
+	}
+	f.mu.Lock()
+	f.directMsgs = append(f.directMsgs, msg)
+	err := f.directErr
+	f.mu.Unlock()
+	return mailer.DeliveryResult{
+		Transport: f.TransportName(),
+		Duration:  42 * time.Millisecond,
+		Attempts:  1,
+	}, err
 }
 
 type wsCreatedPush struct {
@@ -898,5 +942,215 @@ func TestService_NotifySecurityAlert_CooldownBypassMuteEscapingAndNoOwners(t *te
 	})
 	if err != nil || n4 != 1 || len(mail.msgs) != 3 {
 		t.Fatalf("expected post-cooldown alert to send, got n4=%d err=%v emails=%d", n4, err, len(mail.msgs))
+	}
+}
+
+type memAuditRecorder struct {
+	mu     sync.Mutex
+	events []audit.Event
+}
+
+func (r *memAuditRecorder) Record(_ context.Context, ev audit.Event) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.events = append(r.events, ev)
+	return nil
+}
+
+func TestNotificationsService_RejectedEnqueueLogsAndReleasesDebounce(t *testing.T) {
+	repo := newMemRepo()
+	rt := newFakeRealtime()
+	mail := &fakeMailer{enabled: true, rejectEnqueue: true}
+
+	var logBuf bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	projectID := uuid.New()
+	senderID := uuid.New()
+	offlineClientID := uuid.New()
+	repo.projectNames[projectID] = "Inventory System"
+	repo.allMembers[projectID] = []Recipient{
+		{UserID: senderID, Email: "dev@example.com", FullName: "Maya Dev", EmailNotificationsEnabled: true},
+		{UserID: offlineClientID, Email: "client@example.com", FullName: "Sam Client", EmailNotificationsEnabled: true},
+	}
+
+	now := time.Date(2026, 12, 23, 5, 30, 0, 0, time.UTC)
+	svc, err := NewService(ServiceDeps{
+		Repo:           repo,
+		Mailer:         mail,
+		Realtime:       rt,
+		AppPublicURL:   "https://reqora.example.com",
+		DebounceWindow: 15 * time.Minute,
+		Logger:         log,
+		Now:            func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatalf("NewService failed: %v", err)
+	}
+
+	// First offline chat message hits saturated queue -> enqueue rejected, debounce rolled back.
+	svc.NotifyChatMessage(context.Background(), chat.ChatMessage{
+		ID:         uuid.New(),
+		ProjectID:  projectID,
+		SenderID:   senderID,
+		SenderName: "Maya Dev",
+		Body:       "First message while queue full",
+	})
+	if repo.releaseCalls != 1 {
+		t.Fatalf("expected ReleaseEmailDebounce to be called once on rejected enqueue, got %d", repo.releaseCalls)
+	}
+	if !strings.Contains(logBuf.String(), "notification email enqueue rejected") {
+		t.Fatalf("expected warning log for rejected enqueue, got:\n%s", logBuf.String())
+	}
+
+	// Once queue recovers 1 minute later (still inside 15m window), next message MUST claim and enqueue cleanly.
+	mail.rejectEnqueue = false
+	now = now.Add(1 * time.Minute)
+	svc.NotifyChatMessage(context.Background(), chat.ChatMessage{
+		ID:         uuid.New(),
+		ProjectID:  projectID,
+		SenderID:   senderID,
+		SenderName: "Maya Dev",
+		Body:       "Second message after queue recovers",
+	})
+	if len(mail.msgs) != 1 {
+		t.Fatalf("expected recovered email to enqueue because debounce was released, got %d emails", len(mail.msgs))
+	}
+}
+
+func TestNotificationsHandler_AdminEmailTestRBACRateLimitAuditAndResponses(t *testing.T) {
+	repo := newMemRepo()
+	mail := &fakeMailer{enabled: true, transportName: "gmail_api"}
+	auditRec := &memAuditRecorder{}
+	auditSvc := audit.NewService(auditRec, nil)
+	limiter := security.NewRateLimiter(security.RateLimiterConfig{MaxEntries: 100})
+
+	svc, err := NewService(ServiceDeps{
+		Repo:         repo,
+		Mailer:       mail,
+		AppPublicURL: "https://reqora.example.com",
+	})
+	if err != nil {
+		t.Fatalf("NewService failed: %v", err)
+	}
+
+	h := NewHandler(HandlerDeps{
+		Env:         config.EnvTest,
+		Service:     svc,
+		Audit:       auditSvc,
+		RateLimiter: limiter,
+	})
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	withRole := func(req *http.Request, userID uuid.UUID, role auth.GlobalRole, email string) *http.Request {
+		ctx := auth.WithSessionContext(req.Context(), auth.AuthenticatedSession{
+			Session: auth.Session{
+				ID:     uuid.New(),
+				UserID: userID,
+			},
+			User: auth.User{
+				ID:         userID,
+				Email:      email,
+				FullName:   "Test User",
+				GlobalRole: role,
+			},
+		})
+		ctx = security.WithActorID(ctx, userID)
+		return req.WithContext(ctx)
+	}
+
+	// 1. Unauthenticated -> 401.
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/admin/email/test", nil))
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauthenticated, got %d", w.Code)
+	}
+
+	// 2. Client & Developer -> 403.
+	for _, role := range []auth.GlobalRole{auth.RoleClient, auth.RoleDeveloper} {
+		req := withRole(httptest.NewRequest(http.MethodPost, "/api/admin/email/test", nil), uuid.New(), role, "nonowner@example.com")
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 for role %s, got %d", role, rec.Code)
+		}
+	}
+
+	ownerID := uuid.New()
+
+	// 3. Unknown JSON field rejected -> 400 (consumes 1 burst token? Only valid auth+owner reaches handler).
+	reqBad := withRole(
+		httptest.NewRequest(http.MethodPost, "/api/admin/email/test", strings.NewReader(`{"to":"owner@example.com","priority":"urgent"}`)),
+		uuid.New(),
+		auth.RoleOwner,
+		"owner@example.com",
+	)
+	recBad := httptest.NewRecorder()
+	mux.ServeHTTP(recBad, reqBad)
+	if recBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for unknown JSON field, got %d", recBad.Code)
+	}
+
+	// 4. Disabled mailer -> 503.
+	mail.enabled = false
+	reqDisabled := withRole(httptest.NewRequest(http.MethodPost, "/api/admin/email/test", nil), uuid.New(), auth.RoleOwner, "owner@example.com")
+	recDisabled := httptest.NewRecorder()
+	mux.ServeHTTP(recDisabled, reqDisabled)
+	if recDisabled.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 when mailer disabled, got %d", recDisabled.Code)
+	}
+	mail.enabled = true
+
+	// 5. Transport failure -> 502 + audit recorded.
+	mail.directErr = errors.New("gmail api send failed (http 503)")
+	reqFail := withRole(httptest.NewRequest(http.MethodPost, "/api/admin/email/test", nil), uuid.New(), auth.RoleOwner, "owner@example.com")
+	recFail := httptest.NewRecorder()
+	mux.ServeHTTP(recFail, reqFail)
+	if recFail.Code != http.StatusBadGateway {
+		t.Fatalf("expected 502 on transport failure, got %d", recFail.Code)
+	}
+	mail.directErr = nil
+
+	// 6. Owner empty body succeeds (defaults to Owner's email) + records admin.email_test audit.
+	reqOK1 := withRole(httptest.NewRequest(http.MethodPost, "/api/admin/email/test", nil), ownerID, auth.RoleOwner, "owner@example.com")
+	recOK1 := httptest.NewRecorder()
+	mux.ServeHTTP(recOK1, reqOK1)
+	if recOK1.Code != http.StatusOK {
+		t.Fatalf("expected 200 for Owner test email, got %d: %s", recOK1.Code, recOK1.Body.String())
+	}
+	var res1 TestEmailResult
+	if err := json.Unmarshal(recOK1.Body.Bytes(), &res1); err != nil {
+		t.Fatalf("decode test email response: %v", err)
+	}
+	if !res1.Delivered || res1.Transport != "gmail_api" || res1.Recipient != "owner@example.com" {
+		t.Fatalf("unexpected test email result: %+v", res1)
+	}
+
+	// 7. Second call with explicit recipient uses burst #2 -> 200; third immediate call -> 429 rate limited.
+	reqOK2 := withRole(httptest.NewRequest(http.MethodPost, "/api/admin/email/test", strings.NewReader(`{"to":"other@example.com"}`)), ownerID, auth.RoleOwner, "owner@example.com")
+	recOK2 := httptest.NewRecorder()
+	mux.ServeHTTP(recOK2, reqOK2)
+	if recOK2.Code != http.StatusOK {
+		t.Fatalf("expected 200 on second burst call, got %d", recOK2.Code)
+	}
+
+	reqLimited := withRole(httptest.NewRequest(http.MethodPost, "/api/admin/email/test", nil), ownerID, auth.RoleOwner, "owner@example.com")
+	recLimited := httptest.NewRecorder()
+	mux.ServeHTTP(recLimited, reqLimited)
+	if recLimited.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 after burst exhausted, got %d", recLimited.Code)
+	}
+
+	// Verify admin.email_test audit entries were recorded.
+	foundAudit := false
+	for _, ev := range auditRec.events {
+		if ev.EventType == audit.EventAdminEmailTest && ev.Metadata["delivered"] == true {
+			foundAudit = true
+			break
+		}
+	}
+	if !foundAudit {
+		t.Fatalf("expected admin.email_test audit entry with delivered=true, got %+v", auditRec.events)
 	}
 }

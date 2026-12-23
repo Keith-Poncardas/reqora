@@ -44,6 +44,12 @@ func TestHealthz_OK(t *testing.T) {
 	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
 		t.Fatalf("expected Content-Type application/json, got %q", ct)
 	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("expected Cache-Control no-store, got %q", cc)
+	}
+	if pragma := rec.Header().Get("Pragma"); pragma != "no-cache" {
+		t.Fatalf("expected Pragma no-cache, got %q", pragma)
+	}
 
 	var body map[string]string
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
@@ -74,6 +80,12 @@ func TestHealthz_UnhealthySanitized(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected status 503, got %d", rec.Code)
 	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("expected Cache-Control no-store on 503, got %q", cc)
+	}
+	if pragma := rec.Header().Get("Pragma"); pragma != "no-cache" {
+		t.Fatalf("expected Pragma no-cache on 503, got %q", pragma)
+	}
 
 	rawBody := rec.Body.String()
 	for _, forbidden := range []string{"10.0.0.1", "password", "ep-secret.neon.tech", "dial tcp"} {
@@ -100,6 +112,9 @@ func TestHealthz_HeadAndMethodNotAllowed(t *testing.T) {
 	if headRec.Code != http.StatusOK {
 		t.Fatalf("expected HEAD /api/healthz 200, got %d", headRec.Code)
 	}
+	if headRec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("expected Cache-Control no-store on HEAD, got %q", headRec.Header().Get("Cache-Control"))
+	}
 	if headRec.Body.Len() != 0 {
 		t.Fatalf("expected empty body for HEAD, got %q", headRec.Body.String())
 	}
@@ -109,6 +124,9 @@ func TestHealthz_HeadAndMethodNotAllowed(t *testing.T) {
 	handler.ServeHTTP(postRec, postReq)
 	if postRec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("expected POST /api/healthz 405, got %d", postRec.Code)
+	}
+	if postRec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("expected Cache-Control no-store on 405, got %q", postRec.Header().Get("Cache-Control"))
 	}
 	if allow := postRec.Header().Get("Allow"); allow != "GET, HEAD" {
 		t.Fatalf("expected Allow header 'GET, HEAD', got %q", allow)

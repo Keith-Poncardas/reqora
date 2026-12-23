@@ -16,7 +16,8 @@
 	} from '$lib/components/ui/card';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import { invitesStore } from '$lib/stores/invites.svelte';
-	import type { AccessRequest, Project } from '$lib/types/domain';
+	import { realtimeStore } from '$lib/stores/realtime.svelte';
+	import type { AccessRequest, Project, WSAccessRequestSyncPayload } from '$lib/types/domain';
 
 	/** Props accepted by PendingAccessRequestsCard inside ProjectMembersPanel. */
 	interface Props {
@@ -55,18 +56,25 @@
 	}
 
 	/** Loads pending access requests for the target project. */
-	async function loadPending(projectId: string): Promise<void> {
-		loading = true;
-		loadError = null;
+	async function loadPending(projectId: string, silent = false): Promise<void> {
+		if (!silent) {
+			loading = true;
+			loadError = null;
+		}
 		try {
 			requests = await invitesStore.fetchProjectAccessRequests(projectId, 'pending');
+			loadError = null;
 		} catch (err) {
-			loadError =
-				err instanceof ApiError
-					? err.message
-					: 'Unable to load pending access requests right now.';
+			if (!silent) {
+				loadError =
+					err instanceof ApiError
+						? err.message
+						: 'Unable to load pending access requests right now.';
+			}
 		} finally {
-			loading = false;
+			if (!silent) {
+				loading = false;
+			}
 		}
 	}
 
@@ -75,6 +83,25 @@
 		const pid = project.id;
 		untrack(() => {
 			void loadPending(pid);
+		});
+	});
+
+	/** Keeps the project pending queue synchronized across admin tabs in real time. */
+	$effect(() => {
+		const pid = project.id;
+		return untrack(() => {
+			const handleSync = (ev: { project_id?: string; payload?: unknown }) => {
+				const payload = ev.payload as WSAccessRequestSyncPayload | undefined;
+				const targetProjectId = payload?.project_id || ev.project_id;
+				if (targetProjectId !== pid) return;
+				void loadPending(pid, true);
+			};
+			const offCreated = realtimeStore.onEvent('access_request.created', handleSync);
+			const offUpdated = realtimeStore.onEvent('access_request.updated', handleSync);
+			return () => {
+				offCreated();
+				offUpdated();
+			};
 		});
 	});
 

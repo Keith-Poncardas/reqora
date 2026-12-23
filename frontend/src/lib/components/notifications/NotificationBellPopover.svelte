@@ -98,6 +98,7 @@
 	<PopoverTrigger
 		type="button"
 		data-slot="notification-bell-trigger"
+		data-tour="notifications-bell"
 		aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'}
 		class="relative inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-md border border-border bg-background text-foreground transition-colors duration-100 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 	>

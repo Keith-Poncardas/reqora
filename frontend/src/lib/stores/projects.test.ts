@@ -137,4 +137,44 @@ describe('projectsStore', () => {
 		);
 		expect(projectsStore.projects[0].member_count).toBe(1);
 	});
+
+	it('bypasses loaded cache on force refresh and ignores stale out-of-order responses', async () => {
+		const approvedProject = makeProject({
+			id: '0194b1a2-0000-7000-8000-000000000202',
+			name: 'Approved Client Portal',
+			my_role: 'client'
+		});
+
+		let resolveFirst!: (res: Response) => void;
+		let resolveSecond!: (res: Response) => void;
+		const fetchMock = vi
+			.fn<typeof fetch>()
+			.mockImplementationOnce(
+				() =>
+					new Promise<Response>((resolve) => {
+						resolveFirst = resolve;
+					})
+			)
+			.mockImplementationOnce(
+				() =>
+					new Promise<Response>((resolve) => {
+						resolveSecond = resolve;
+					})
+			);
+
+		// First load starts before approval (will return stale empty list).
+		const firstLoad = projectsStore.loadProjects({ fetchImpl: fetchMock });
+		// Forced refresh triggered immediately after real-time approval finishes first.
+		const forcedLoad = projectsStore.loadProjects({ force: true, fetchImpl: fetchMock });
+
+		resolveSecond(jsonResponse({ projects: [approvedProject] }));
+		await forcedLoad;
+		expect(projectsStore.projects.map((p) => p.id)).toEqual([approvedProject.id]);
+
+		// Stale first response resolves later and must NOT overwrite the newer forced result.
+		resolveFirst(jsonResponse({ projects: [] }));
+		await firstLoad;
+		expect(projectsStore.projects.map((p) => p.id)).toEqual([approvedProject.id]);
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+	});
 });

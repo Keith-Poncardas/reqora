@@ -41,6 +41,9 @@ func (noopAuthRepo) RevokeAllUserSessions(context.Context, uuid.UUID, time.Time)
 func (noopAuthRepo) UpdateEmailNotifications(context.Context, uuid.UUID, bool, time.Time) (auth.User, error) {
 	return auth.User{}, nil
 }
+func (noopAuthRepo) UpdateOnboarding(context.Context, uuid.UUID, auth.UpdateOnboardingParams, time.Time) (auth.User, error) {
+	return auth.User{}, nil
+}
 
 type noopAuditRec struct{}
 

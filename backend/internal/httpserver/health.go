@@ -23,10 +23,14 @@ type errorResponse struct {
 }
 
 // newHealthHandler returns an http.HandlerFunc serving GET and HEAD requests
-// on /api/healthz. It verifies database reachability within timeout and never
-// exposes raw database errors, hostnames, or version metadata in HTTP responses.
+// on /api/healthz. It verifies database reachability within timeout, disables
+// HTTP caching so cold-start readiness probes never receive stale results, and
+// never exposes raw database errors, hostnames, or version metadata in HTTP responses.
 func newHealthHandler(checker database.HealthChecker, timeout time.Duration, log *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Pragma", "no-cache")
+
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
 			writeJSON(w, http.StatusMethodNotAllowed, errorResponse{Error: "method not allowed"}, false)

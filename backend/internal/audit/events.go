@@ -63,6 +63,9 @@ const (
 	EventSecurityTurnstileFailed   EventType = "security.turnstile_failed"
 	EventSecurityWSTicketInvalid   EventType = "security.ws_ticket_invalid"
 	EventSecurityAlertSent         EventType = "security.alert_sent"
+
+	// Administrative operational verification events.
+	EventAdminEmailTest EventType = "admin.email_test"
 )
 
 const (

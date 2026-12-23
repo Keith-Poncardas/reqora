@@ -22,6 +22,7 @@ type Repository interface {
 	MarkRead(ctx context.Context, recipientID, notificationID uuid.UUID, now time.Time) (MarkReadResult, error)
 	MarkAllRead(ctx context.Context, recipientID uuid.UUID, now time.Time) (MarkAllReadResult, error)
 	ClaimEmailDebounce(ctx context.Context, userID uuid.UUID, scopeKey string, window time.Duration, now time.Time) (bool, error)
+	ReleaseEmailDebounce(ctx context.Context, userID uuid.UUID, scopeKey string, claimedAt time.Time) error
 	ListProjectDevelopersAndOwners(ctx context.Context, projectID uuid.UUID) ([]Recipient, error)
 	ListProjectClientsAndSubmitter(ctx context.Context, projectID, submitterID uuid.UUID) ([]Recipient, error)
 	ListAllProjectParticipants(ctx context.Context, projectID uuid.UUID) ([]Recipient, error)
@@ -151,6 +152,10 @@ const (
 		SET last_emailed_at = EXCLUDED.last_emailed_at
 		WHERE email_debounce_state.last_emailed_at <= $4
 		RETURNING last_emailed_at`
+
+	releaseEmailDebounceQuery = `
+		DELETE FROM email_debounce_state
+		WHERE user_id = $1 AND scope_key = $2 AND last_emailed_at = $3`
 
 	listProjectDevelopersAndOwnersQuery = `
 		SELECT DISTINCT
@@ -488,6 +493,20 @@ func (r *PostgresRepository) ClaimEmailDebounce(ctx context.Context, userID uuid
 		return false, fmt.Errorf("claim email debounce: %w", err)
 	}
 	return true, nil
+}
+
+// ReleaseEmailDebounce rolls back a freshly claimed email_debounce_state row
+// matching exact claimedAt when async enqueueing fails so the user is not
+// suppressed for the full debounce window without any email queued.
+func (r *PostgresRepository) ReleaseEmailDebounce(ctx context.Context, userID uuid.UUID, scopeKey string, claimedAt time.Time) error {
+	cleanedKey := ClampSingleLine(scopeKey, MaxScopeKeyRunes)
+	if cleanedKey == "" || userID == uuid.Nil || claimedAt.IsZero() {
+		return nil
+	}
+	if _, err := r.pool.Exec(ctx, releaseEmailDebounceQuery, userID, cleanedKey, claimedAt.UTC()); err != nil {
+		return fmt.Errorf("release email debounce: %w", err)
+	}
+	return nil
 }
 
 // ListProjectDevelopersAndOwners returns all active Developers assigned to

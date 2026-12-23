@@ -16,12 +16,14 @@ import { ApiError, apiFetch } from '$lib/api/client';
 import { authStore } from '$lib/stores/auth.svelte';
 import { chatStore } from '$lib/stores/chat.svelte';
 import { commentsStore } from '$lib/stores/comments.svelte';
+import { invitesStore } from '$lib/stores/invites.svelte';
 import { notificationsStore } from '$lib/stores/notifications.svelte';
 import { projectsStore } from '$lib/stores/projects.svelte';
 import { requestsStore } from '$lib/stores/requests.svelte';
 import { soundStore } from '$lib/stores/sound.svelte';
 import type {
 	ConnectionStatus,
+	WSAccessRequestSyncPayload,
 	WSChatMessagePayload,
 	WSChatReadReceiptPayload,
 	WSChatTypingPayload,
@@ -30,6 +32,7 @@ import type {
 	WSNotificationCreatedPayload,
 	WSNotificationReadAllPayload,
 	WSNotificationReadPayload,
+	WSProjectAccessGrantedPayload,
 	WSProjectRoomPayload,
 	WSRequestCommentCreatedPayload,
 	WSRequestCommentDeletedPayload,
@@ -161,6 +164,7 @@ class RealtimeStore {
 	private wakingTimer: ReturnType<typeof setTimeout> | null = null;
 	private subscribedProjects = new Set<string>();
 	private listeners = new Map<string, Set<WSEventListener>>();
+	private recentRefreshTriggers = new Map<string, number>();
 
 	private options: RealtimeConnectOptions = {};
 	private networkListenersBound = false;
@@ -311,6 +315,7 @@ class RealtimeStore {
 		this.disconnect();
 		this.subscribedProjects.clear();
 		this.listeners.clear();
+		this.recentRefreshTriggers.clear();
 		this.options = {};
 	}
 
@@ -474,52 +479,61 @@ class RealtimeStore {
 	}
 
 	/**
-	 * Reconciles any Kanban board updates or open Request Detail Sheet comments
-	 * missed while the WebSocket was disconnected (e.g., during a Render cold start).
+	 * Reconciles any Kanban board updates, open comments, chat history,
+	 * notifications, project list changes, and pending approvals missed while
+	 * the WebSocket was disconnected (e.g., during a Render cold start).
 	 */
 	private async runReconnectCatchUp(): Promise<void> {
+		const tasks: Promise<unknown>[] = [];
+
 		const activeProjectId = requestsStore.activeProjectId;
 		if (activeProjectId) {
-			try {
-				if (requestsStore.lastSyncedAt) {
-					await requestsStore.syncRequestsSince(activeProjectId, requestsStore.lastSyncedAt, {
-						fetchImpl: this.options.fetchImpl
-					});
-				} else {
-					await requestsStore.loadRequests(activeProjectId, undefined, {
-						fetchImpl: this.options.fetchImpl
-					});
-				}
-			} catch {
-				// Best-effort catch-up; user can also reload manually if offline.
-			}
+			tasks.push(
+				requestsStore.lastSyncedAt
+					? requestsStore.syncRequestsSince(activeProjectId, requestsStore.lastSyncedAt, {
+							fetchImpl: this.options.fetchImpl
+						})
+					: requestsStore.loadRequests(activeProjectId, undefined, {
+							fetchImpl: this.options.fetchImpl
+						})
+			);
 		}
 
 		if (commentsStore.activeProjectId && commentsStore.activeRequestId) {
-			try {
-				await commentsStore.loadComments(
+			tasks.push(
+				commentsStore.loadComments(
 					commentsStore.activeProjectId,
 					commentsStore.activeRequestId,
 					{ fetchImpl: this.options.fetchImpl }
-				);
-			} catch {
-				// Non-fatal if request was withdrawn or user access changed.
-			}
+				)
+			);
 		}
 
 		if (chatStore.activeProjectId) {
-			try {
-				await chatStore.syncOnReconnect({ fetchImpl: this.options.fetchImpl });
-			} catch {
-				// Non-fatal if user access changed while disconnected.
+			tasks.push(chatStore.syncOnReconnect({ fetchImpl: this.options.fetchImpl }));
+		}
+
+		tasks.push(notificationsStore.syncOnReconnect({ fetchImpl: this.options.fetchImpl }));
+
+		if (authStore.status === 'authenticated') {
+			tasks.push(
+				projectsStore.loadProjects({
+					force: true,
+					fetchImpl: this.options.fetchImpl
+				})
+			);
+
+			if (this.canManageApprovals()) {
+				tasks.push(
+					invitesStore.loadPendingApprovals({
+						force: true,
+						fetchImpl: this.options.fetchImpl
+					})
+				);
 			}
 		}
 
-		try {
-			await notificationsStore.syncOnReconnect({ fetchImpl: this.options.fetchImpl });
-		} catch {
-			// Best-effort notification badge catch-up.
-		}
+		await Promise.allSettled(tasks);
 	}
 
 	/** Parses and dispatches an inbound server JSON WebSocket frame. */
@@ -647,6 +661,31 @@ class RealtimeStore {
 				if (!payload?.notification) return;
 				notificationsStore.applyRealtimeCreated(payload);
 				const item = payload.notification;
+				if (item.type === 'access_approved') {
+					const key = `project_granted:${item.project_id ?? ''}`;
+					if (!this.wasRecentlyRefreshed(key, 2000)) {
+						this.markRefreshed(key);
+						void projectsStore
+							.loadProjects({ force: true, fetchImpl: this.options.fetchImpl })
+							.catch(() => {});
+					}
+				} else if (item.type === 'member_removed') {
+					const key = `project_revoked:${item.project_id ?? ''}`;
+					if (!this.wasRecentlyRefreshed(key, 2000)) {
+						this.markRefreshed(key);
+						void projectsStore
+							.loadProjects({ force: true, fetchImpl: this.options.fetchImpl })
+							.catch(() => {});
+					}
+				} else if (item.type === 'access_requested' && this.canManageApprovals()) {
+					const key = `access_requested:${item.entity_id ?? ''}`;
+					if (!this.wasRecentlyRefreshed(key, 2000)) {
+						this.markRefreshed(key);
+						void invitesStore
+							.loadPendingApprovals({ force: true, fetchImpl: this.options.fetchImpl })
+							.catch(() => {});
+					}
+				}
 				if (item.id) {
 					if (item.type === 'chat_message') {
 						if (!viewerId || item.actor_id !== viewerId) {
@@ -671,10 +710,43 @@ class RealtimeStore {
 				);
 				break;
 			}
+			case 'project.access_granted': {
+				const payload = ev.payload as WSProjectAccessGrantedPayload | undefined;
+				const grantedId = payload?.project_id || projectId;
+				if (!grantedId) return;
+				this.markRefreshed(`project_granted:${grantedId}`);
+				void projectsStore
+					.loadProjects({ force: true, fetchImpl: this.options.fetchImpl })
+					.catch(() => {});
+				break;
+			}
+			case 'access_request.created': {
+				const payload = ev.payload as WSAccessRequestSyncPayload | undefined;
+				if (!payload?.request_id || !this.canManageApprovals()) return;
+				this.markRefreshed(`access_requested:${payload.request_id}`);
+				void invitesStore
+					.loadPendingApprovals({ force: true, fetchImpl: this.options.fetchImpl })
+					.catch(() => {});
+				break;
+			}
+			case 'access_request.updated': {
+				const payload = ev.payload as WSAccessRequestSyncPayload | undefined;
+				if (!payload?.request_id || !this.canManageApprovals()) return;
+				void invitesStore
+					.loadPendingApprovals({ force: true, fetchImpl: this.options.fetchImpl })
+					.catch(() => {});
+				if (payload.status === 'approved') {
+					void projectsStore
+						.loadProjects({ force: true, fetchImpl: this.options.fetchImpl })
+						.catch(() => {});
+				}
+				break;
+			}
 			case 'project.access_revoked': {
 				const payload = ev.payload as WSProjectRoomPayload | undefined;
 				const revokedId = payload?.project_id || projectId;
 				if (!revokedId) return;
+				this.markRefreshed(`project_revoked:${revokedId}`);
 				this.subscribedProjects.delete(revokedId);
 				projectsStore.removeProjectLocally(revokedId);
 				if (requestsStore.activeProjectId === revokedId) {
@@ -687,6 +759,29 @@ class RealtimeStore {
 				break;
 			}
 		}
+	}
+
+	private canManageApprovals(): boolean {
+		const role = authStore.user?.global_role;
+		return role === 'owner' || role === 'developer';
+	}
+
+	private markRefreshed(key: string): void {
+		const now = Date.now();
+		this.recentRefreshTriggers.set(key, now);
+		if (this.recentRefreshTriggers.size > 64) {
+			for (const [k, ts] of this.recentRefreshTriggers) {
+				if (now - ts > 5000) {
+					this.recentRefreshTriggers.delete(k);
+				}
+			}
+		}
+	}
+
+	private wasRecentlyRefreshed(key: string, windowMs: number): boolean {
+		const ts = this.recentRefreshTriggers.get(key);
+		if (ts === undefined) return false;
+		return Date.now() - ts < windowMs;
 	}
 
 	private readonly handleBrowserOnline = (): void => {

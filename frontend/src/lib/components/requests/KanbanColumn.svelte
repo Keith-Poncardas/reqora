@@ -82,6 +82,7 @@
 
 <section
 	data-slot="kanban-column"
+	data-tour={status === 'submitted' ? 'kanban-column-submitted' : undefined}
 	data-status={status}
 	data-layout={layout}
 	data-drop-target={showDestinationDropPreview ? 'true' : 'false'}

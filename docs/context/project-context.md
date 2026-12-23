@@ -1,8 +1,8 @@
 ---
 artifact: project-context
 status: approved
-version: 2
-updated_at: '2026-12-21T11:13:37Z'
+version: 3
+updated_at: '2026-12-23T05:01:44Z'
 ---
 
 # Project Context
@@ -95,7 +95,7 @@ The system uses a simple, maintainable RBAC model with strict project-level acce
   - **Immediate email** for high-signal events: new request submitted, request status changed, project access request submitted, and access request approved/declined.
   - **Debounced offline-only email** for chat messages and per-request comments (e.g., at most 1 digest/alert email per project per 15 minutes when the recipient has no active WebSocket session) to prevent spam and stay within free SMTP daily quotas (typically 300–500/day).
   - Users can toggle **per-user email notifications on/off** (mute toggle) in their settings.
-- **Free SMTP Delivery:** Provider-agnostic Go SMTP library (e.g., `wneessen/go-mail`) configured solely through standard `SMTP_*` environment variables (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`), compatible with free SMTP options such as Gmail SMTP (App Password) or Brevo free SMTP—zero paid email SaaS lock-in.
+- **Free Email Delivery (SMTP + HTTPS Free-Tier Fallback):** Provider-agnostic Go email delivery behind a unified `mailer.Transport` interface—supporting standard `SMTP_*` relays via `wneessen/go-mail` (Gmail SMTP App Password, Brevo, self-hosted/paid hosts) **and** a zero-dependency Go stdlib `net/http` Gmail REST API transport over HTTPS (port 443, narrow `gmail.send` OAuth2 refresh-token scope) for Render Free-Tier deployments where outbound TCP ports 25, 465, and 587 are blocked—with zero paid email SaaS lock-in.
 
 ### 4.5 Project-Based Group Chat
 - Every project has its own group conversation shared among all authorized project members (multiple developers and multiple clients).
@@ -135,7 +135,7 @@ The system uses a simple, maintainable RBAC model with strict project-level acce
 - **Backend:** Go (Golang) REST API + **single multiplexed WebSocket per user session** (handling project group chat, typing indicators, read receipts, live Kanban board updates, and real-time in-app notifications without basic polling).
   - **Render Free-Tier Resilience:** The SPA handles Render cold starts and connection drops with automatic exponential-backoff reconnection, missed-event catch-up via REST upon reconnect, and a non-intrusive `"Waking server / Reconnecting..."` status banner.
 - **Database:** PostgreSQL hosted on **Neon PostgreSQL**.
-- **Email:** Provider-agnostic Go SMTP library (e.g., `wneessen/go-mail`) configured via `SMTP_*` env vars (compatible with Gmail SMTP / Brevo free tier; no paid email SaaS).
+- **Email:** Dual free-tier Go delivery engine behind `mailer.Transport`: provider-agnostic Go SMTP (`wneessen/go-mail` via `SMTP_*` env vars) plus zero-dependency Go stdlib HTTPS Gmail REST API (`EMAIL_TRANSPORT=auto|gmail_api|smtp`) for Render Free-Tier hosts blocking outbound SMTP ports 25/465/587 (zero paid email SaaS).
 
 ### 5.2 Hosting & Deployment Targets
 | Component | Target Provider | Key Constraints to Design Around |
@@ -154,7 +154,7 @@ The system uses a simple, maintainable RBAC model with strict project-level acce
 ## 6. External Integrations & Interfaces
 - **Google OAuth 2.0:** Exclusive identity provider for authentication and profile data (name, email, Google avatar URL).
 - **Cloudflare Turnstile (Free Tier):** Privacy-friendly anti-bot verification on project access requests submitted via shareable invite links (verified server-side by the Go API, with optional Cloudflare Free proxy/WAF when fronted by a custom domain).
-- **Free SMTP Email Provider:** Outbound transactional email and rate-limited security alerts via provider-agnostic Go SMTP (`wneessen/go-mail` + `SMTP_*` env vars), targeting free relays such as Gmail SMTP (App Password) or Brevo free tier.
+- **Free Transactional Email Delivery:** Outbound transactional email and rate-limited security alerts via provider-agnostic Go SMTP (`wneessen/go-mail` + `SMTP_*` env vars) or zero-dependency HTTPS Gmail REST API (`gmail.googleapis.com`, narrow `gmail.send` scope, port 443) on Render Free Tier where outbound SMTP ports 25/465/587 are blocked.
 - **Client-Server Interfaces:**
   - Same-origin RESTful JSON API (`/api/*` proxied via Vercel rewrites to Render, or shared custom domain) with `HttpOnly`, `Secure`, `SameSite=Lax` session cookies.
   - Direct multiplexed WebSocket to Render authenticated via short-lived, single-use ticket (`POST /api/auth/ws-ticket`) for group chat, in-app notifications, and live Kanban board updates.

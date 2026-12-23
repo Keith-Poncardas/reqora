@@ -40,10 +40,12 @@ class ProjectsStore {
 	error = $state<string | null>(null);
 
 	private inflightLoad: Promise<Project[]> | null = null;
+	private loadSeq = 0;
 
 	/**
 	 * Fetches `GET /api/projects` and updates the reactive project switcher list.
-	 * Deduplicates concurrent calls unless `force` is true.
+	 * Deduplicates concurrent calls unless `force` is true, and uses a monotonic
+	 * sequence guard so stale responses can never overwrite a newer forced refresh.
 	 *
 	 * @param options - Optional force flag and custom fetch implementation for tests.
 	 * @returns Ordered list of authorized {@link Project} items.
@@ -57,6 +59,7 @@ class ProjectsStore {
 			return this.projects;
 		}
 
+		const seq = ++this.loadSeq;
 		this.loading = true;
 		this.error = null;
 
@@ -66,19 +69,26 @@ class ProjectsStore {
 					method: 'GET',
 					fetchImpl: options?.fetchImpl
 				});
+				if (seq !== this.loadSeq) {
+					return this.projects;
+				}
 				this.projects = sortProjects(res.projects);
 				this.loaded = true;
 				this.error = null;
 				return this.projects;
 			} catch (err) {
-				this.error =
-					err instanceof ApiError
-						? err.message
-						: 'Unable to load projects right now. Please try again.';
+				if (seq === this.loadSeq) {
+					this.error =
+						err instanceof ApiError
+							? err.message
+							: 'Unable to load projects right now. Please try again.';
+				}
 				throw err;
 			} finally {
-				this.loading = false;
-				this.inflightLoad = null;
+				if (seq === this.loadSeq) {
+					this.loading = false;
+					this.inflightLoad = null;
+				}
 			}
 		})();
 
@@ -378,6 +388,7 @@ class ProjectsStore {
 
 	/** Clears cached projects on sign-out or between isolated unit tests. */
 	resetForTests(): void {
+		this.loadSeq++;
 		this.projects = [];
 		this.loading = false;
 		this.loaded = false;

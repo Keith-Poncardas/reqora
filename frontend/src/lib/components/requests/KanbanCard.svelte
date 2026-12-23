@@ -108,6 +108,7 @@
 <article
 	bind:this={cardEl}
 	data-slot={isOverlay ? 'kanban-card-overlay-surface' : 'kanban-card'}
+	data-tour={!isOverlay ? 'kanban-card' : undefined}
 	data-request-id={request.id}
 	data-status={request.status}
 	data-draggable={canDragNow ? 'true' : 'false'}

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CSRF_HEADER_NAME } from '$lib/api/client';
 import { authStore, toShellUserSummary } from '$lib/stores/auth.svelte';
+import { serverWakeupStore } from '$lib/stores/server-wakeup.svelte';
 import type { AuthenticatedUser } from '$lib/types/domain';
 import {
 	buildGoogleStartHref,
@@ -49,6 +50,7 @@ describe('redirect sanitization helpers', () => {
 describe('authStore', () => {
 	afterEach(() => {
 		authStore.resetForTests();
+		serverWakeupStore.resetForTests();
 	});
 
 	it('hydrates authenticated session and maps shell summary', async () => {
@@ -78,6 +80,8 @@ describe('authStore', () => {
 			'unauthenticated'
 		);
 		expect(authStore.user).toBeNull();
+		expect(authStore.lastErrorWakeable).toBe(false);
+		expect(serverWakeupStore.isRecentlyReady()).toBe(true);
 
 		const fetch503 = vi.fn<typeof fetch>().mockResolvedValueOnce(
 			jsonResponse(
@@ -86,6 +90,7 @@ describe('authStore', () => {
 			)
 		);
 		expect(await authStore.hydrateSession({ force: true, fetchImpl: fetch503 })).toBe('error');
+		expect(authStore.lastErrorWakeable).toBe(true);
 		expect(authStore.errorMessage).toContain('Waking database');
 	});
 
@@ -110,5 +115,43 @@ describe('authStore', () => {
 		expect(authStore.csrfToken).toBeNull();
 		const logoutInit = fetchLogout.mock.calls[0]?.[1];
 		expect(new Headers(logoutInit?.headers).get(CSRF_HEADER_NAME)).toBe('csrf-abc-999');
+	});
+
+	it('sends X-CSRF-Token on updateOnboarding and updates reactive user profile', async () => {
+		const clientUser = {
+			...SAMPLE_OWNER,
+			global_role: 'client' as const,
+			onboarding: {
+				status: 'not_started' as const,
+				current_step: null,
+				tour_version: 1,
+				completed_at: null
+			}
+		};
+		const fetchHydrate = vi.fn<typeof fetch>().mockResolvedValueOnce(
+			jsonResponse({ user: clientUser, csrf_token: 'csrf-onboard-123' })
+		);
+		await authStore.hydrateSession({ force: true, fetchImpl: fetchHydrate });
+
+		const completedUser = {
+			...clientUser,
+			onboarding: {
+				status: 'completed' as const,
+				current_step: null,
+				tour_version: 1,
+				completed_at: '2026-12-23T05:00:00Z'
+			}
+		};
+		const fetchPatch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+			jsonResponse({ user: completedUser })
+		);
+		const updated = await authStore.updateOnboarding(
+			{ status: 'completed', tour_version: 1 },
+			{ fetchImpl: fetchPatch }
+		);
+		expect(updated.onboarding?.status).toBe('completed');
+		expect(authStore.user?.onboarding?.status).toBe('completed');
+		const patchInit = fetchPatch.mock.calls[0]?.[1];
+		expect(new Headers(patchInit?.headers).get(CSRF_HEADER_NAME)).toBe('csrf-onboard-123');
 	});
 });

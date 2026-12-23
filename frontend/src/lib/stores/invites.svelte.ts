@@ -27,6 +27,7 @@ class InvitesStore {
 	pendingError = $state<string | null>(null);
 
 	private inflightPending: Promise<AccessRequest[]> | null = null;
+	private pendingLoadSeq = 0;
 
 	/**
 	 * Loads the active invite link for a project (`GET /api/projects/{id}/invite`, Owner-only).
@@ -199,6 +200,7 @@ class InvitesStore {
 			return this.pendingRequests;
 		}
 
+		const seq = ++this.pendingLoadSeq;
 		this.loadingPending = true;
 		this.pendingError = null;
 
@@ -208,20 +210,27 @@ class InvitesStore {
 					method: 'GET',
 					fetchImpl: options?.fetchImpl
 				});
+				if (seq !== this.pendingLoadSeq) {
+					return this.pendingRequests;
+				}
 				this.pendingRequests = res.access_requests;
 				this.pendingCount = res.total_count;
 				this.pendingLoaded = true;
 				this.pendingError = null;
 				return this.pendingRequests;
 			} catch (err) {
-				this.pendingError =
-					err instanceof ApiError
-						? err.message
-						: 'Unable to load pending access requests right now.';
+				if (seq === this.pendingLoadSeq) {
+					this.pendingError =
+						err instanceof ApiError
+							? err.message
+							: 'Unable to load pending access requests right now.';
+				}
 				throw err;
 			} finally {
-				this.loadingPending = false;
-				this.inflightPending = null;
+				if (seq === this.pendingLoadSeq) {
+					this.loadingPending = false;
+					this.inflightPending = null;
+				}
 			}
 		})();
 
@@ -294,6 +303,7 @@ class InvitesStore {
 
 	/** Resets all cached invite/approval state on sign-out or between tests. */
 	resetForTests(): void {
+		this.pendingLoadSeq++;
 		this.pendingRequests = [];
 		this.pendingCount = 0;
 		this.loadingPending = false;

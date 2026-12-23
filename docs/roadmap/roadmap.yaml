@@ -2,9 +2,9 @@ metadata:
   artifact: roadmap
   status: approved
   version: 2
-  updated_at: '2026-12-22T15:51:00Z'
+  updated_at: '2026-12-23T05:05:00Z'
   upstream_hashes:
-    project_context: f6f394002d4a20803a802cc82145828b65f346b1dfb50c5289a1573bb15d2d2c
+    project_context: 4f67de487e76345cb3affb7b854a8a3aaa74069ad9e595315e57d471212d5672
     database: 1e8ec21ca0ae5445b12940f4bf0fa83caa8a983886089a5a645655d5ef1592d8
     design: 32f7b8dc4adcd2da143a24b8f13a024e8a7214e9e6cca77c2ed47bc65706446f
 phases:
@@ -538,7 +538,7 @@ phases:
 - id: FIXES
   title: Bug Fixes & Maintenance
   milestone: Verified bug fixes and regression safeguards.
-  status: IMPLEMENTED
+  status: IN PROGRESS
   specs:
   - id: FIX-001
     kind: fix
@@ -574,6 +574,60 @@ phases:
     status: IMPLEMENTED
     started_at: '2026-12-22T14:55:35Z'
     completed_at: '2026-12-22T15:22:52Z'
+  - id: FIX-004
+    kind: fix
+    slug: real-time-project-visibility-bidirectional-approval-sync
+    title: Real-Time Project Visibility & Bidirectional Approval Sync
+    objective: Ensure newly approved projects immediately appear on the client dashboard,
+      sidebar, and pending invite screen without manual reload, while synchronizing
+      approval queues and member rosters across admin/developer tabs over the existing
+      multiplexed WebSocket.
+    depends_on: []
+    status: IMPLEMENTED
+    acceptance_criteria:
+    - Client approval immediately surfaces the project on / and in AppSidebar without
+      manual page refresh via forced projectsStore refresh and project.access_granted
+      / notification.created handling in realtimeStore
+    - ProjectsStore and InvitesStore enforce monotonic loadSeq guards preventing stale
+      in-flight fetches from overwriting newer forced refreshes
+    - realtimeStore.runReconnectCatchUp reconciles projectsStore and invitesStore
+      after Render cold starts or transient disconnects
+    - Authenticated clients waiting on /invite/[token] in pending state connect realtimeStore,
+      auto-navigate to /projects/{projectId} with a toast on approval, and flip to
+      declined in place on decline
+    - Owners and assigned Developers receive real-time access_request.created and
+      access_request.updated WS events keeping pending badges, /admin/approvals, and
+      ProjectMembersPanel synchronized across tabs
+    - Go and Vitest regression tests cover invite realtime hooks, forced refresh race
+      guards, reconnect catch-up, and pending invite screen transitions
+    started_at: '2026-12-23T05:05:01Z'
+    completed_at: '2026-12-23T05:18:02Z'
+  - id: FIX-005
+    kind: fix
+    slug: production-https-email-delivery-gmail-api-smtp-retries-observability
+    title: Production HTTPS Email Delivery (Gmail API + SMTP), Retries & Observability
+    objective: Resolve Render Free-Tier outbound SMTP port 25/465/587 blocking by
+      adding a zero-dependency Go stdlib Gmail REST API HTTPS transport behind mailer.Transport
+      alongside existing GoMail SMTP, plus bounded retries, secret-free delivery observability,
+      safe debounce handling, and a rate-limited Owner-only test-email endpoint.
+    depends_on: []
+    status: IN PROGRESS
+    acceptance_criteria:
+    - Zero-dependency Go stdlib GmailAPITransport delivers multipart RFC 2822 emails
+      over HTTPS port 443 using narrow gmail.send OAuth2 refresh-token auth while
+      preserving GoMailTransport (SMTP_*) via EMAIL_TRANSPORT=auto|gmail_api|smtp
+    - AsyncMailer performs bounded retries with backoff on transient failures, cancels
+      cleanly on shutdown, and emits secret-free structured logs for delivery success,
+      retry, failure, and skip/drop events
+    - notifications.Service inspects Enqueue results and avoids burning email_debounce_state
+      slots when enqueueing is rejected
+    - Rate-limited Owner-only POST /api/admin/email/test executes synchronous transport
+      delivery, audits invocation, and returns accepted status or sanitized error
+      without leaking secrets
+    - Go unit/httptest suites, docs/operations/smtp-deliverability.md, and live end-to-end
+      inbox receipt from Render confirm actual email delivery across test endpoint
+      and important notification triggers
+    started_at: '2026-12-23T05:18:40Z'
 - id: FEATURES
   title: Post-MVP Features & Enhancements
   milestone: Incremental context-anchored product features.
@@ -612,12 +666,64 @@ phases:
     status: IMPLEMENTED
     started_at: '2026-12-22T17:15:20Z'
     completed_at: '2026-12-22T17:31:05Z'
+  - id: FEAT-008
+    kind: feature
+    slug: automatic-render-free-tier-server-wake-up-readiness-gate
+    title: Automatic Render Free-Tier Server Wake-Up & Readiness Gate
+    objective: 'Harden GET /api/healthz (Cache-Control: no-store, Neon DB ping, polling-safe
+      per-IP rate limit) and implement a singleton automatic backend readiness wake-up
+      controller across all entry routes with zero-delay fast path when awake, sequential
+      non-overlapping 2s->3s->4s polling, 8s per-probe timeouts, 90s max wait recovery
+      UI, and jargon-free progressive copy on PageLoader.'
+    depends_on: []
+    status: IMPLEMENTED
+    acceptance_criteria:
+    - 'GET /api/healthz returns Cache-Control: no-store, validates PostgreSQL readiness,
+      and allows controlled wake-up polling without false 429s'
+    - All entry routes (/login, /invite/[token], /, /projects/*, /admin/*) automatically
+      detect sleeping/unavailable backends, deduplicate wake-up probes, and proceed
+      seamlessly once ready with zero manual refresh or clicks
+    - Already-awake backends follow a zero-delay fast path without blocking normal
+      app usage, and mid-session WebSocket drops continue using the 32px ConnectionBanner
+    - Sequential non-overlapping 2s->3s->4s polling with 8s AbortController per-probe
+      timeouts shows jargon-free progressive PageLoader copy and transitions cleanly
+      to a Retry recovery state after 90s max wait
+    started_at: '2026-12-23T03:33:28Z'
+    completed_at: '2026-12-23T03:49:26Z'
+  - id: FEAT-009
+    kind: feature
+    slug: interactive-guided-onboarding-tour-for-new-clients
+    title: Interactive Guided Onboarding Tour for New Clients
+    objective: Persist client onboarding progress and completion in PostgreSQL (backfilling
+      existing users as completed) and build a zero-dependency, responsive Svelte
+      5 spotlight onboarding tour for new clients aligned with Reqora invariants (no
+      priority fields, read-only Google profile), with non-skippable required steps,
+      skippable optional steps, cross-session resume, and manual Replay support.
+    depends_on: []
+    status: IMPLEMENTED
+    acceptance_criteria:
+    - SQL migration 00002_client_onboarding.sql persists client onboarding state/progress
+      across sessions and devices while backfilling existing users as completed so
+      returning clients are never forced into the tour
+    - Zero-dependency responsive Svelte 5 spotlight tour targets global_role=client
+      exclusively, shows a brief non-blocking tip on / with 0 projects, and auto-launches
+      on first entry into an active non-archived approved project
+    - Required non-skippable steps cover Workspace overview, Navigation, interactive
+      non-destructive RequestFormDialog walkthrough (Request Type, Title, Description,
+      Optional Reference URL, Submit), 6-column Kanban & type filter, Request Details/Edit-Withdraw/Comments,
+      and Group Chat + Notification Bell with plain-English copy
+    - Optional individually skippable steps cover Appearance/Theme and Account Settings
+      (Email mute & Notification sounds); completing all required steps permanently
+      marks onboarding complete, interrupted required sessions resume cleanly, and
+      Settings exposes a manual Replay Guided Tour action
+    started_at: '2026-12-23T03:51:40Z'
+    completed_at: '2026-12-23T04:42:29Z'
 - id: RELEASE-1
   title: Initial Release & Production Deployment
   milestone: v1.0.0 GitHub Release published and Reqora live in production on Vercel,
     Render, Neon PostgreSQL, Google OAuth 2.0, Cloudflare Turnstile, and Brevo Free
     SMTP
-  status: IN PROGRESS
+  status: IMPLEMENTED
   specs:
   - id: FEAT-004
     kind: feature
@@ -697,7 +803,7 @@ phases:
       production deployment, and verify live end-to-end flows.
     depends_on:
     - FEAT-006
-    status: IN PROGRESS
+    status: IMPLEMENTED
     acceptance_criteria:
     - frontend/vercel.json /api/* rewrite points to the live production Render backend
       URL and Render/Vercel git auto-deploy is disabled in favor of GitHub Actions
@@ -710,3 +816,4 @@ phases:
     - Manual workflow_dispatch run of db-backup.yml succeeds and produces a verified
       encrypted .dump.age + .sha256 artifact
     started_at: '2026-12-22T19:16:26Z'
+    completed_at: '2026-12-22T19:38:46Z'

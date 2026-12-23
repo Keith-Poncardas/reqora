@@ -27,9 +27,32 @@ export interface StubSession {
 		id: string;
 		email: string;
 		full_name: string;
-		role: 'owner' | 'developer' | 'client';
+		global_role: 'owner' | 'developer' | 'client';
+		onboarding?: {
+			status: 'not_started' | 'in_progress' | 'completed';
+			current_step: string | null;
+			tour_version: number;
+			completed_at: string | null;
+		};
 	};
 	csrf_token: string;
+}
+
+/**
+ * Marks a client account's required onboarding as completed via the real
+ * authenticated `PATCH /api/users/me/onboarding` endpoint so unrelated E2E
+ * suites testing returning-client workflows are not interrupted by the
+ * first-time guided tour.
+ */
+export async function completeClientOnboarding(
+	context: BrowserContext,
+	csrfToken: string
+): Promise<void> {
+	const res = await apiMutation(context, csrfToken, 'PATCH', '/api/users/me/onboarding', {
+		status: 'completed',
+		tour_version: 1
+	});
+	expect(res.status(), 'completeClientOnboarding failed').toBe(200);
 }
 
 /**

@@ -298,6 +298,46 @@ func (s *Service) UpdateEmailNotifications(ctx context.Context, userID uuid.UUID
 	return s.repo.UpdateEmailNotifications(ctx, userID, enabled, s.now().UTC())
 }
 
+// UpdateOnboarding validates and persists guided onboarding progress or
+// completion strictly for client accounts (global_role == 'client').
+func (s *Service) UpdateOnboarding(ctx context.Context, user User, params UpdateOnboardingParams) (User, error) {
+	if user.GlobalRole != RoleClient {
+		return User{}, ErrOnboardingForbidden
+	}
+
+	tourVersion := params.TourVersion
+	if tourVersion == 0 {
+		tourVersion = DefaultOnboardingTourVersion
+	}
+	if tourVersion < 1 {
+		return User{}, ErrInvalidOnboardingUpdate
+	}
+
+	switch params.Status {
+	case OnboardingInProgress:
+		if params.CurrentStep == nil {
+			return User{}, ErrInvalidOnboardingUpdate
+		}
+		step := strings.TrimSpace(*params.CurrentStep)
+		if !ValidateOnboardingStepID(step) {
+			return User{}, ErrInvalidOnboardingUpdate
+		}
+		return s.repo.UpdateOnboarding(ctx, user.ID, UpdateOnboardingParams{
+			Status:      OnboardingInProgress,
+			CurrentStep: &step,
+			TourVersion: tourVersion,
+		}, s.now().UTC())
+	case OnboardingCompleted:
+		return s.repo.UpdateOnboarding(ctx, user.ID, UpdateOnboardingParams{
+			Status:      OnboardingCompleted,
+			CurrentStep: nil,
+			TourVersion: tourVersion,
+		}, s.now().UTC())
+	default:
+		return User{}, ErrInvalidOnboardingUpdate
+	}
+}
+
 // RecordLoginFailure records a sanitized auth.login_failure audit event.
 func (s *Service) RecordLoginFailure(ctx context.Context, r *http.Request, provider, reason string) {
 	s.recordLoginFailure(ctx, r, provider, reason)

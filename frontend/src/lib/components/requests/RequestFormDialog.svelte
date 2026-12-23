@@ -21,6 +21,7 @@
 	import { Input } from '$lib/components/ui/input';
 	import { Label } from '$lib/components/ui/label';
 	import { Textarea } from '$lib/components/ui/textarea';
+	import { onboardingStore } from '$lib/stores/onboarding.svelte';
 	import { requestsStore } from '$lib/stores/requests.svelte';
 	import {
 		REQUEST_TYPE_LABELS,
@@ -170,7 +171,13 @@
 </script>
 
 <Dialog bind:open>
-	<DialogContent class="max-w-2xl">
+	<DialogContent
+		class="max-w-2xl"
+		hideClose={onboardingStore.isMandatoryPhase}
+		interactOutsideBehavior={onboardingStore.active ? 'ignore' : 'close'}
+		escapeKeydownBehavior={onboardingStore.isMandatoryPhase ? 'ignore' : 'close'}
+		trapFocus={!onboardingStore.active}
+	>
 		<DialogHeader>
 			<DialogTitle>{isEditMode ? 'Edit Request' : 'New Request'}</DialogTitle>
 			<DialogDescription>
@@ -182,7 +189,7 @@
 
 		<form onsubmit={handleSubmit} class="space-y-4" novalidate>
 			<!-- Request Type Selector (all 6 canonical types; zero priority controls) -->
-			<fieldset class="space-y-2" disabled={submitting}>
+			<fieldset class="space-y-2" data-tour="request-form-type" disabled={submitting}>
 				<legend class="text-body-sm font-medium text-foreground">Request type</legend>
 				<div
 					role="radiogroup"
@@ -222,7 +229,7 @@
 			</fieldset>
 
 			<!-- Title -->
-			<div class="space-y-1.5">
+			<div class="space-y-1.5" data-tour="request-form-title">
 				<div class="flex items-center justify-between">
 					<Label for="request-form-title">Title</Label>
 					<span class="tabular-nums text-caption text-muted-foreground">
@@ -241,7 +248,7 @@
 			</div>
 
 			<!-- Basic Markdown Description with Safe Write / Preview tabs -->
-			<div class="space-y-1.5">
+			<div class="space-y-1.5" data-tour="request-form-description">
 				<div class="flex flex-wrap items-center justify-between gap-2">
 					<Label for="request-form-description">Description</Label>
 					<div class="flex items-center gap-3">
@@ -311,7 +318,7 @@
 			</div>
 
 			<!-- Optional Reference URL (inert http(s) only; zero file uploads in v1) -->
-			<div class="space-y-1.5">
+			<div class="space-y-1.5" data-tour="request-form-reference-url">
 				<Label for="request-form-reference-url">Reference URL (optional)</Label>
 				<Input
 					id="request-form-reference-url"
@@ -342,12 +349,12 @@
 				<Button
 					type="button"
 					variant="outline"
-					disabled={submitting}
+					disabled={submitting || onboardingStore.isMandatoryPhase}
 					onclick={() => (open = false)}
 				>
 					Cancel
 				</Button>
-				<Button type="submit" disabled={submitting}>
+				<Button type="submit" data-tour="request-form-submit" disabled={submitting}>
 					{#if submitting}
 						{isEditMode ? 'Saving…' : 'Submitting…'}
 					{:else}

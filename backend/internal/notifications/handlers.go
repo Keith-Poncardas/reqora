@@ -3,6 +3,7 @@ package notifications
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -10,44 +11,70 @@ import (
 
 	"github.com/google/uuid"
 
+	"reqora/backend/internal/audit"
 	"reqora/backend/internal/auth"
 	"reqora/backend/internal/config"
+	"reqora/backend/internal/mailer"
 	"reqora/backend/internal/security"
 )
 
 // HandlerDeps bundles dependencies required to construct a notifications Handler.
 type HandlerDeps struct {
-	Env     config.Env
-	Service *Service
-	Logger  *slog.Logger
+	Env              config.Env
+	Service          *Service
+	Audit            *audit.Service
+	RateLimiter      *security.RateLimiter
+	TrustedProxyHops int
+	Logger           *slog.Logger
 }
 
-// Handler serves Reqora's recipient-isolated notification REST endpoints.
+// Handler serves Reqora's recipient-isolated notification REST endpoints and
+// the Owner-only synchronous email delivery verification endpoint.
 type Handler struct {
-	env     config.Env
-	service *Service
-	logger  *slog.Logger
+	env              config.Env
+	service          *Service
+	audit            *audit.Service
+	limiter          *security.RateLimiter
+	trustedProxyHops int
+	logger           *slog.Logger
 }
 
 // NewHandler constructs a notifications HTTP Handler.
 func NewHandler(deps HandlerDeps) *Handler {
 	return &Handler{
-		env:     deps.Env,
-		service: deps.Service,
-		logger:  deps.Logger,
+		env:              deps.Env,
+		service:          deps.Service,
+		audit:            deps.Audit,
+		limiter:          deps.RateLimiter,
+		trustedProxyHops: deps.TrustedProxyHops,
+		logger:           deps.Logger,
 	}
 }
 
-// RegisterRoutes mounts the 4 authenticated notification endpoints on mux.
+// RegisterRoutes mounts the 4 authenticated notification endpoints and the
+// rate-limited Owner-only POST /api/admin/email/test endpoint on mux.
 // Mutating routes automatically inherit Origin and CSRF protection from
 // httpserver.NewAppHandler.
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	requireAuth := auth.RequireAuth(h.env)
+	requireOwner := auth.RequireOwner(h.env)
 
 	mux.Handle("GET /api/notifications", requireAuth(http.HandlerFunc(h.handleList)))
 	mux.Handle("GET /api/notifications/unread-count", requireAuth(http.HandlerFunc(h.handleUnreadCount)))
 	mux.Handle("PATCH /api/notifications/{notificationId}/read", requireAuth(http.HandlerFunc(h.handleMarkRead)))
 	mux.Handle("POST /api/notifications/read-all", requireAuth(http.HandlerFunc(h.handleMarkAllRead)))
+
+	testEmailHandler := http.Handler(http.HandlerFunc(h.handleSendTestEmail))
+	if h.limiter != nil {
+		policy := security.RateLimitPolicy{
+			Name:       "admin_email_test",
+			RatePerSec: 5.0 / 60.0,
+			Burst:      2,
+			KeyFunc:    security.KeyByUserOnly(),
+		}
+		testEmailHandler = security.RateLimitMiddleware(h.limiter, policy, h.trustedProxyHops, h.audit, h.logger)(testEmailHandler)
+	}
+	mux.Handle("POST /api/admin/email/test", requireAuth(requireOwner(testEmailHandler)))
 }
 
 // handleList handles GET /api/notifications?before=<uuid>&limit=<1..50>&unread_only=<bool>.
@@ -186,6 +213,92 @@ func (h *Handler) handleMarkAllRead(w http.ResponseWriter, r *http.Request) {
 		MarkedCount: res.MarkedCount,
 		UnreadCount: res.UnreadCount,
 	})
+}
+
+type sendTestEmailRequest struct {
+	To string `json:"to"`
+}
+
+// handleSendTestEmail handles POST /api/admin/email/test (Owner-only,
+// rate-limited, CSRF & Origin protected). It synchronously delivers a test
+// email via the active transport, records an append-only admin.email_test audit
+// entry, and returns delivery confirmation or a sanitized error.
+func (h *Handler) handleSendTestEmail(w http.ResponseWriter, r *http.Request) {
+	setNoStoreHeaders(w)
+	session, ok := auth.SessionFromContext(r.Context())
+	if !ok {
+		security.WriteAPIError(w, security.ErrUnauthorized)
+		return
+	}
+
+	var body sendTestEmailRequest
+	if r.Body != nil {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			var maxErr *http.MaxBytesError
+			if errors.As(err, &maxErr) {
+				security.WriteAPIError(w, security.ErrPayloadTooLarge)
+				return
+			}
+			security.WriteAPIError(w, security.NewAPIError(http.StatusBadRequest, "bad_request", "Unable to read request body."))
+			return
+		}
+		if len(strings.TrimSpace(string(raw))) > 0 {
+			dec := json.NewDecoder(strings.NewReader(string(raw)))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&body); err != nil {
+				security.WriteAPIError(w, security.NewAPIError(http.StatusBadRequest, "bad_request", "Request body must be valid JSON containing only optional 'to'."))
+				return
+			}
+			var extra any
+			if err := dec.Decode(&extra); err != io.EOF {
+				security.WriteAPIError(w, security.NewAPIError(http.StatusBadRequest, "bad_request", "Request body must contain a single JSON object."))
+				return
+			}
+		}
+	}
+
+	recipient := strings.TrimSpace(body.To)
+	if recipient == "" {
+		recipient = session.User.Email
+	}
+
+	res, err := h.service.SendTestEmail(r.Context(), session.User.FullName, recipient)
+	h.recordTestEmailAudit(r, session.User.ID, res, err)
+
+	if err != nil {
+		var valErr ValidationError
+		switch {
+		case errors.As(err, &valErr):
+			security.WriteAPIError(w, security.NewAPIError(http.StatusBadRequest, "validation_error", valErr.Message))
+		case errors.Is(err, mailer.ErrMailerDisabled):
+			security.WriteAPIError(w, security.NewAPIError(http.StatusServiceUnavailable, "email_not_configured", "Email delivery is not configured on this server."))
+		default:
+			security.WriteAPIError(w, security.NewAPIError(http.StatusBadGateway, "email_delivery_failed", "Email delivery failed: "+err.Error()))
+		}
+		return
+	}
+
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (h *Handler) recordTestEmailAudit(r *http.Request, actorID uuid.UUID, res TestEmailResult, sendErr error) {
+	if h.audit == nil {
+		return
+	}
+	meta := map[string]any{
+		"transport":        res.Transport,
+		"delivered":        sendErr == nil && res.Delivered,
+		"recipient_domain": mailer.RecipientDomain(res.Recipient),
+		"duration_ms":      res.DurationMS,
+	}
+	if sendErr != nil {
+		meta["error"] = sendErr.Error()
+	}
+	ev := security.AuditEventFromRequest(r, h.trustedProxyHops, audit.EventAdminEmailTest, meta)
+	ev.ActorID = &actorID
+	ev.TargetType = "email_transport"
+	h.audit.RecordBestEffort(r.Context(), ev)
 }
 
 func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) {

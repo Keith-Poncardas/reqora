@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import Archive from '@lucide/svelte/icons/archive';
 	import UserMinus from '@lucide/svelte/icons/user-minus';
 	import UserPlus from '@lucide/svelte/icons/user-plus';
@@ -28,12 +29,14 @@
 	import { Label } from '$lib/components/ui/label';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import { projectsStore } from '$lib/stores/projects.svelte';
+	import { realtimeStore } from '$lib/stores/realtime.svelte';
 	import {
 		USER_ROLE_LABELS,
 		type PlatformUser,
 		type Project,
 		type ProjectMember,
-		type UserRole
+		type UserRole,
+		type WSAccessRequestSyncPayload
 	} from '$lib/types/domain';
 	import { cn } from '$lib/utils';
 
@@ -105,18 +108,25 @@
 	}
 
 	/** Loads the active member roster for the current project. */
-	async function loadMembers(): Promise<void> {
-		loadingMembers = true;
-		loadError = null;
+	async function loadMembers(silent = false): Promise<void> {
+		if (!silent) {
+			loadingMembers = true;
+			loadError = null;
+		}
 		try {
 			members = await projectsStore.fetchMembers(project.id);
+			loadError = null;
 		} catch (err) {
-			loadError =
-				err instanceof ApiError
-					? err.message
-					: 'Unable to load project members right now.';
+			if (!silent) {
+				loadError =
+					err instanceof ApiError
+						? err.message
+						: 'Unable to load project members right now.';
+			}
 		} finally {
-			loadingMembers = false;
+			if (!silent) {
+				loadingMembers = false;
+			}
 		}
 	}
 
@@ -143,6 +153,22 @@
 		selectedDeveloperId = '';
 		void loadMembers();
 		void loadGlobalDevelopers();
+	});
+
+	/** Refreshes the member roster live when another admin approves a client for this project. */
+	$effect(() => {
+		const pid = project.id;
+		return untrack(() =>
+			realtimeStore.onEvent('access_request.updated', (ev) => {
+				const payload = ev.payload as WSAccessRequestSyncPayload | undefined;
+				const targetProjectId = payload?.project_id || ev.project_id;
+				if (targetProjectId !== pid || payload?.status !== 'approved') {
+					return;
+				}
+				void loadMembers(true);
+				onMembershipChanged?.();
+			})
+		);
 	});
 
 	/** Assigns the selected global Developer to this active project. */
