@@ -2,11 +2,11 @@ metadata:
   artifact: roadmap
   status: approved
   version: 2
-  updated_at: '2026-12-23T05:05:00Z'
+  updated_at: '2026-12-23T11:02:30Z'
   upstream_hashes:
-    project_context: 4f67de487e76345cb3affb7b854a8a3aaa74069ad9e595315e57d471212d5672
+    project_context: f33411d79f7f6354e36942368c1269c97007125d14b289a848145f65c3a144c8
     database: 1e8ec21ca0ae5445b12940f4bf0fa83caa8a983886089a5a645655d5ef1592d8
-    design: 32f7b8dc4adcd2da143a24b8f13a024e8a7214e9e6cca77c2ed47bc65706446f
+    design: 4ee69d1dceedb37b7b5f4285a055ee3cc60eeaea423dd3897c828a32c4595f7a
 phases:
 - id: PHASE-1
   title: Core Infrastructure, Security Baseline & Design Shell
@@ -629,6 +629,74 @@ phases:
       and important notification triggers
     started_at: '2026-12-23T05:18:40Z'
     completed_at: '2026-12-23T07:20:25Z'
+  - id: FIX-006
+    kind: fix
+    slug: enforce-real-time-server-side-title-case-project-naming
+    title: Enforce Real-Time & Server-Side Title Case Project Naming
+    objective: Normalize project names strictly to Every-Word Title Case (with hyphen
+      splits) in real time on frontend inputs and server-side on POST/PATCH APIs while
+      leaving legacy DB rows untouched until edited
+    depends_on: []
+    status: IMPLEMENTED
+    acceptance_criteria:
+    - Shared Go and TypeScript strict Every-Word Title Case normalizer handles whitespace,
+      mixed casing (e.g. InVentory sYsTEM -> Inventory System), and hyphens (direct-selling
+      -> Direct-Selling)
+    - CreateProjectDialog and ProjectSettingsPanel format Project Name in real time
+      while preserving caret position and mid-typing spaces
+    - Backend NormalizeProjectName auto-normalizes POST /api/projects and PATCH /api/projects/{projectId}
+      payloads while enforcing 1..120 rune bounds and keeping archived confirmName
+      exact-match intact
+    - Go unit/handler tests, Vitest component/util tests, and E2E specs pass with
+      full regression coverage
+    started_at: '2026-12-23T11:04:38Z'
+    completed_at: '2026-12-23T11:26:36Z'
+  - id: FIX-007
+    kind: fix
+    slug: client-friendly-new-request-rich-text-editor-request-type-help-popover
+    title: Client-Friendly New Request Rich Text Editor & Request Type Help Popover
+    objective: Replace the Markdown textarea and Write/Preview tabs in RequestFormDialog
+      with a minimal zero-dependency Rich Text Editor (Headings, Normal text, Bold,
+      Bulleted/Numbered lists, inline Popover Links) backed by sanitized Markdown,
+      and add an inline circled ? Popover explaining all 6 Request Types in plain
+      language
+    depends_on: []
+    status: IMPLEMENTED
+    acceptance_criteria:
+    - Zero-dependency Svelte 5 RichTextEditor replaces Markdown textarea and Write/Preview
+      tabs in RequestFormDialog (Create & Edit modes) with only Heading (H2), Normal
+      text, Bold, Bulleted list, Numbered list, and Link tools
+    - Editor hydrates existing Markdown safely and serializes back to canonical Markdown
+      compatible with backend SanitizeMarkdownDescription, strict CSP, and zero-{@html}
+      SafeMarkdown rendering
+    - Link button opens an inline Popover (reusing ui/popover) with http(s)-validated
+      URL, optional display text, and Unlink action
+    - Circled question mark icon inline beside Request type heading opens the existing
+      Popover wrapper on hover, click, and keyboard focus with plain-English explanations
+      of all 6 request types
+    - Client onboarding tour copy in steps.ts and Vitest/E2E tests are updated and
+      passing
+    started_at: '2026-12-23T11:29:17Z'
+    completed_at: '2026-12-23T11:40:10Z'
+  - id: FIX-008
+    kind: fix
+    slug: responsive-multi-line-project-name-sizing-in-home-workspace-cards
+    title: Responsive Multi-Line Project Name Sizing in Home Workspace Cards
+    objective: Replace single-line truncate on Home (/) Workspace project card titles
+      with responsive bold typography tiers that wrap cleanly and only clamp after
+      3 lines on excessively long names while preserving CardDescription styling
+    depends_on: []
+    status: IMPLEMENTED
+    acceptance_criteria:
+    - 'Home (/) Workspace project card titles dynamically apply bold typography tiers
+      (<=28 chars: 16px, 29-55 chars: 14px wrapping, >55 chars: 13px with line-clamp-3
+      fallback and native title tooltip)'
+    - CardDescription styling, Archived badge alignment, card footer layout, and compact
+      single-line AppSidebar/AppHeader titles remain preserved
+    - Vitest unit tests verify length-tier styling, bold weight, wrapping, fallback
+      clamp, and preserved CardDescription
+    started_at: '2026-12-23T11:42:51Z'
+    completed_at: '2026-12-23T12:58:56Z'
 - id: FEATURES
   title: Post-MVP Features & Enhancements
   milestone: Incremental context-anchored product features.

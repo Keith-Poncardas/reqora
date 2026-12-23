@@ -49,3 +49,24 @@ Root cause: WorkspaceChrome.svelte called projectsStore.loadProjects() and invit
 - **Tags:** bugfix, email, gmail-api, render, production-verification
 
 Root cause: Render Free Web Services block outbound TCP ports 25, 465, and 587 unconditionally, causing all production Gmail STARTTLS deliveries to time out even though local Windows smoke tests passed. Fix: Implemented zero-dependency Go stdlib GmailAPITransport over HTTPS port 443 behind mailer.Transport (EMAIL_TRANSPORT=auto|gmail_api|smtp|noop) with bounded retry backoff, debounce rollback on rejected enqueue, secret-free delivery logs, and Owner-only POST /api/admin/email/test. Operational gotchas caught during cutover: (1) Google OAuth app must be published In production (with privacy policy link on Branding page) and OAuth Playground must check 'Use your own OAuth credentials' so refresh tokens match GOOGLE_CLIENT_ID and do not expire after 24h/7d; (2) Gmail API must be explicitly enabled in Google Cloud Console (otherwise returns HTTP 403 accessNotConfigured); (3) Always verify live email delivery from the actual production runtime host, not only locally.
+
+## FIX-006: Mirror Text Normalization Across Caret-Safe UI Inputs & Go Domain Validators
+
+- **Date:** 2026-12-23
+- **Tags:** bugfix, projects, validation, frontend, backend
+
+Root cause: NormalizeProjectName in Go only trimmed whitespace while CreateProjectDialog and ProjectSettingsPanel bound raw strings, letting arbitrary casing through both UI and direct API calls. Fix: Implemented identical rune/codepoint Title Case state machines in Go (projects.TitleCaseProjectName inside NormalizeProjectName) and TS (formatProjectNameInput/normalizeProjectName/applyTitleCaseToInput preserving selectionStart/selectionEnd and trailing spaces mid-typing), while intentionally leaving archived typed-name hard-delete confirmation unformatted so legacy non-Title-Case rows remain deletable verbatim. Prevention: Always enforce canonical text normalization in server-side domain validators first, mirror the exact Unicode boundary rules in a pure TS helper with caret preservation, and exempt exact-match destructive confirmation fields from live reformatting.
+
+## FIX-007: Zero-Dependency Rich Text Over Canonical Markdown & Hover/Click Bits UI Popovers
+
+- **Date:** 2026-12-23
+- **Tags:** bugfix, ux, frontend, rich-text, popover
+
+Root cause: Exposing raw Markdown syntax with Write/Preview tabs and unexplained Request Type labels created unnecessary technical friction for non-technical clients. Fix: Built a zero-dependency Svelte 5 RichTextEditor using direct DOM Range commands (jsdom- and cross-browser-compatible without deprecated execCommand) backed by zero-innerHTML parseSafeMarkdown hydration and canonical Markdown serialization, plus a controlled hover-debounced + click-pinned Bits UI Popover beside Request type with everyday explanations and synced onboarding tour copy. Prevention: Keep Markdown as the sanitized wire/storage format behind visual editors for non-technical clients, never use innerHTML or execCommand in rich inputs, and always sync onboarding steps.ts copy whenever dialog controls change.
+
+## FIX-008: Responsive Multi-Line Bold Card Titles Over Single-Line Truncate
+
+- **Date:** 2026-12-23
+- **Tags:** bugfix, ui, typography, frontend
+
+Root cause: Hardcoding Tailwind truncate (white-space: nowrap) and fixed text-base on Home Workspace CardTitle clipped meaningful client project names on a single line. Fix: Added workspaceCardTitleClass(name) in projectName.ts with deterministic bold typography tiers (<=28 chars text-base, 29-55 chars text-sm wrapping freely, >55 chars text-[13px] line-clamp-3 + title tooltip) and min-w-0 break-words beside the shrink-0 Archived badge, while preserving CardDescription and compact sidebar/header truncation. Prevention: Reserve single-line truncate for dense chrome (sidebar/header), use length-adaptive bold multi-line wrapping with flex min-w-0 on primary identity cards, and always verify twMerge font-size override behavior with component tests.

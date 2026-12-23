@@ -21,6 +21,7 @@
 	import { isClientOnboardingIncomplete } from '$lib/stores/onboarding.svelte';
 	import { projectsStore } from '$lib/stores/projects.svelte';
 	import { USER_ROLE_LABELS } from '$lib/types/domain';
+	import { workspaceCardTitleClass } from '$lib/utils/projectName';
 
 	let createProjectOpen = $state(false);
 	let settingsOpen = $state(false);
@@ -157,7 +158,9 @@
 							>
 								<CardHeader class="space-y-1.5 pb-3">
 									<div class="flex items-start justify-between gap-2">
-										<CardTitle class="truncate text-base">{proj.name}</CardTitle>
+										<CardTitle title={proj.name} class={workspaceCardTitleClass(proj.name)}>
+											{proj.name}
+										</CardTitle>
 										{#if proj.archived_at !== null}
 											<Badge variant="secondary" class="shrink-0 gap-1">
 												<Archive class="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />

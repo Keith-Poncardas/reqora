@@ -37,6 +37,7 @@
 	import { Textarea } from '$lib/components/ui/textarea';
 	import { projectsStore } from '$lib/stores/projects.svelte';
 	import type { Project } from '$lib/types/domain';
+	import { applyTitleCaseToInput, normalizeProjectName } from '$lib/utils/projectName';
 
 	const MAX_NAME_LENGTH = 120;
 	const MAX_DESCRIPTION_LENGTH = 2000;
@@ -80,6 +81,16 @@
 	});
 
 	/**
+	 * Formats the project name input into real-time Title Case while preserving
+	 * caret position and spacing during typing.
+	 *
+	 * @param event - Native input event from the settings project name field.
+	 */
+	function handleNameInput(event: Event): void {
+		name = applyTitleCaseToInput(event.currentTarget as HTMLInputElement);
+	}
+
+	/**
 	 * Saves project name and description changes via `PATCH /api/projects/{id}`.
 	 *
 	 * @param event - Form submit event.
@@ -88,13 +99,13 @@
 		event.preventDefault();
 		if (isArchived || saving) return;
 
-		const trimmedName = name.trim();
+		const normalizedName = normalizeProjectName(name);
 		const trimmedDesc = description.trim();
-		if (trimmedName.length === 0) {
+		if (normalizedName.length === 0) {
 			saveError = 'Project name is required.';
 			return;
 		}
-		if (trimmedName.length > MAX_NAME_LENGTH) {
+		if (normalizedName.length > MAX_NAME_LENGTH) {
 			saveError = `Project name must be ${MAX_NAME_LENGTH} characters or fewer.`;
 			return;
 		}
@@ -103,11 +114,12 @@
 			return;
 		}
 
+		name = normalizedName;
 		saveError = null;
 		saving = true;
 		try {
 			const updated = await projectsStore.updateProject(project.id, {
-				name: trimmedName,
+				name: normalizedName,
 				description: trimmedDesc
 			});
 			toast.success('Project settings updated.');
@@ -214,6 +226,7 @@
 					<Input
 						id="settings-project-name"
 						bind:value={name}
+						oninput={handleNameInput}
 						maxlength={MAX_NAME_LENGTH}
 						disabled={isArchived || saving}
 						aria-invalid={saveError ? 'true' : undefined}

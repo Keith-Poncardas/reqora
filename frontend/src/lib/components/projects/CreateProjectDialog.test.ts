@@ -42,14 +42,27 @@ describe('CreateProjectDialog', () => {
 		expect(createSpy).not.toHaveBeenCalled();
 	});
 
-	it('submits trimmed project name and description and invokes onCreated', async () => {
+	it('formats project name to Title Case in real time while preserving spaces and caret position', async () => {
 		const user = userEvent.setup({ pointerEventsCheck: 0 });
 		const createSpy = vi.spyOn(projectsStore, 'createProject').mockResolvedValue(CREATED_PROJECT);
 		const onCreated = vi.fn();
 
 		render(CreateProjectDialog, { props: { open: true, onCreated } });
 
-		await user.type(screen.getByLabelText(/project name/i), '  Inventory System  ');
+		const nameInput = screen.getByLabelText(/project name/i) as HTMLInputElement;
+		await user.type(nameInput, 'InVentory sYsTEM ');
+		expect(nameInput.value).toBe('Inventory System ');
+
+		// Edit in the middle of the string and verify caret stays at the edited index.
+		nameInput.setSelectionRange(9, 9);
+		await user.keyboard('-dIrect');
+		expect(nameInput.value).toBe('Inventory-Direct System ');
+		expect(nameInput.selectionStart).toBe(16);
+
+		await user.clear(nameInput);
+		await user.type(nameInput, '  InVentory sYsTEM  ');
+		expect(nameInput.value).toBe('  Inventory System  ');
+
 		await user.type(screen.getByLabelText(/description/i), '  Warehouse request tracker  ');
 		await user.click(screen.getByRole('button', { name: 'Create Project' }));
 

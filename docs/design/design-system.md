@@ -1,10 +1,10 @@
 ---
 artifact: design-system
 status: approved
-version: 6
-updated_at: '2026-12-23T05:04:59Z'
+version: 7
+updated_at: '2026-12-23T11:02:00Z'
 upstream_hashes:
-  project_context: 4f67de487e76345cb3affb7b854a8a3aaa74069ad9e595315e57d471212d5672
+  project_context: f33411d79f7f6354e36942368c1269c97007125d14b289a848145f65c3a144c8
 ---
 
 # UI/UX Design System — Reqora
@@ -135,7 +135,9 @@ All primitives are sourced from `shadcn-svelte` (customized strictly via CSS var
    - **Request Card (`Card`):** Displays Request Type chip (icon + label), concise 2-line Title, submitter Google avatar + name, relative updated timestamp, and comment count badge (if > 0). **Never displays priority or urgency.**
    - **Developer Controls:** Subtle grip handle (`GripVertical`) on hover for drag-and-drop PLUS a `•••` / `"Move status"` keyboard-accessible dropdown on every card. Moving any card to `Declined` opens a mandatory **`Decline Request` Dialog** requiring a written explanation before submission.
    - **Client Controls:** Standard pointer cursor (no drag handle, no drop targets); clicking opens the Request Detail `Sheet`.
-4. **Request Detail Drawer (`Sheet`, `560px` desktop / full-width mobile):**
+4. **New Request Modal & Request Detail Drawer (`Sheet`, `560px` desktop / full-width mobile):**
+   - **New Request / Edit Request Modal (`RequestFormDialog`):** Includes an inline circled `?` (`CircleQuestionMark`) help trigger beside the `Request type` heading using the reusable `Popover` wrapper (hover, click, and keyboard accessible) explaining all 6 request types in plain everyday language, plus a minimal, zero-dependency Rich Text Editor (strictly Headings, Normal text, Bold, Bulleted lists, Numbered lists, and an inline `Popover` for `http(s)` Links) replacing raw Markdown input and separate preview tabs while serializing cleanly to sanitized Markdown.
+   - **Home Workspace Project Cards (`/`):** Project card titles avoid single-line truncation via responsive bold length tiers (`16px` ≤ 28 chars, `14px` 29–55 chars wrapping across lines, `13px` > 55 chars with a 3-line fallback clamp and full-name `title` tooltip), preserving `CardDescription` styling and compact single-line sidebar/header titles.
    - Header: Status pill (interactive `Select` dropdown for Developers/Owner; static badge for Clients), Request Type chip, and `Edit` / `Withdraw` buttons (visible **only** to the submitting client while status is `Submitted`).
    - Body: Sanitized Markdown description (strict allowlist rendering), optional Reference URL card (external link with `rel="noopener noreferrer"`), and highlighted `Declined` explanation callout box when status is `Declined`.
    - Comments Section: Chronological per-request comment thread with Google avatars, timestamps, and lightweight composer (disabled if project is archived).
