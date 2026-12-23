@@ -10,10 +10,15 @@
 
 Released under the **[MIT License](./LICENSE)**—free to use, modify, self-host, and contribute to.
 
+<p align="center">
+  <img src="./docs/images/showcase-hero.png" alt="Reqora — Light and Dark Mode Kanban Board Showcase" width="100%" />
+</p>
+
 ---
 
 ## Table of Contents
 
+- [Interface Showcase](#interface-showcase)
 - [Features](#features)
 - [Roles & Access Control](#roles--access-control)
 - [Tech Stack & Architecture](#tech-stack--architecture)
@@ -36,6 +41,48 @@ Released under the **[MIT License](./LICENSE)**—free to use, modify, self-host
 - [Documentation](#documentation)
 - [Contributing](#contributing)
 - [License](#license)
+
+---
+
+## Interface Showcase
+
+Every preview below is captured directly from Reqora's SvelteKit SPA in both **Light** and **Dark** themes. Click any image to inspect full resolution.
+
+### 6-Column Real-Time Kanban Board
+
+Track client requests across `Submitted`, `Under Review`, `In Progress`, `Ready for Testing`, `Completed`, and `Declined` with type filters, tactile drag-and-drop, and zero priority clutter.
+
+| Light Mode | Dark Mode |
+|---|---|
+| ![Reqora Kanban Board — Light Mode](./docs/images/showcase-kanban-light.png) | ![Reqora Kanban Board — Dark Mode](./docs/images/showcase-kanban-dark.png) |
+
+### Request Detail Sheet & Per-Request Comments
+
+Inspect sanitized Markdown descriptions, external reference links, developer status controls, and scoped clarification threads inside a 560px slide-over drawer.
+
+| Light Mode | Dark Mode |
+|---|---|
+| ![Reqora Request Detail Sheet — Light Mode](./docs/images/showcase-detail-light.png) | ![Reqora Request Detail Sheet — Dark Mode](./docs/images/showcase-detail-dark.png) |
+
+### Real-Time Project Group Chat
+
+Collaborate inside each isolated project workspace over a single multiplexed WebSocket with grouped bubbles, role badges, message editing, and read-receipt watermarks.
+
+| Light Mode | Dark Mode |
+|---|---|
+| ![Reqora Project Group Chat — Light Mode](./docs/images/showcase-chat-light.png) | ![Reqora Project Group Chat — Dark Mode](./docs/images/showcase-chat-dark.png) |
+
+### Multi-Project Workspace & Approval-Gated Access
+
+Manage multiple isolated client workspaces (active and read-only archived) and review incoming Turnstile-protected client access requests in one place.
+
+| Multi-Project Workspace (Light) | Multi-Project Workspace (Dark) |
+|---|---|
+| ![Reqora Workspace Overview — Light Mode](./docs/images/showcase-workspace-light.png) | ![Reqora Workspace Overview — Dark Mode](./docs/images/showcase-workspace-dark.png) |
+
+| Access Requests Queue (Light) | Access Requests Queue (Dark) |
+|---|---|
+| ![Reqora Access Requests — Light Mode](./docs/images/showcase-approvals-light.png) | ![Reqora Access Requests — Dark Mode](./docs/images/showcase-approvals-dark.png) |
 
 ---
 
@@ -115,6 +162,7 @@ reqora/
 │   ├── context/                 # Project context & requirements
 │   ├── database/                # Database architecture & Mermaid ERD
 │   ├── design/                  # UI/UX design system & design tokens
+│   ├── images/                  # README interface showcase mockups (Light & Dark)
 │   └── operations/              # Production secrets, encrypted backups & DR runbook
 ├── .github/workflows/           # CI/CD release gate (ci.yml) & daily encrypted backup (db-backup.yml)
 ├── package.json                 # Root local developer convenience scripts
