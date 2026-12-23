@@ -287,11 +287,15 @@
 					<button
 						type="button"
 						onclick={() => onOpenPendingApprovals?.()}
+						aria-current={activeAdminNav === 'approvals' ? 'page' : undefined}
 						aria-label={collapsed ? 'Pending Access Requests' : undefined}
 						title="Pending Access Requests"
 						class={cn(
-							'flex w-full cursor-pointer items-center gap-2.5 rounded-md text-left text-body-sm text-muted-foreground transition-colors duration-100 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-							collapsed ? 'relative h-9 justify-center px-0' : 'px-2.5 py-1.5'
+							'flex w-full cursor-pointer items-center gap-2.5 rounded-md text-left text-body-sm transition-colors duration-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+							collapsed ? 'relative h-9 justify-center px-0' : 'px-2.5 py-1.5',
+							activeAdminNav === 'approvals'
+								? 'bg-muted font-medium text-foreground'
+								: 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
 						)}
 					>
 						<UserCheck class="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
@@ -299,7 +303,12 @@
 							<span class="min-w-0 flex-1 truncate">Access Requests</span>
 							{#if pendingApprovalsCount > 0}
 								<span
-									class="tabular-nums rounded-full bg-secondary px-1.5 py-0.5 text-caption text-secondary-foreground"
+									class={cn(
+										'tabular-nums rounded-full px-1.5 py-0.5 text-caption',
+										activeAdminNav === 'approvals'
+											? 'border border-border bg-background text-foreground'
+											: 'bg-secondary text-secondary-foreground'
+									)}
 								>
 									{pendingApprovalsCount > 99 ? '99+' : pendingApprovalsCount}
 								</span>

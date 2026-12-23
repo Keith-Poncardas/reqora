@@ -2,11 +2,11 @@ metadata:
   artifact: roadmap
   status: approved
   version: 2
-  updated_at: '2026-12-23T11:02:30Z'
+  updated_at: '2026-12-23T14:24:03Z'
   upstream_hashes:
     project_context: f33411d79f7f6354e36942368c1269c97007125d14b289a848145f65c3a144c8
     database: 1e8ec21ca0ae5445b12940f4bf0fa83caa8a983886089a5a645655d5ef1592d8
-    design: 4ee69d1dceedb37b7b5f4285a055ee3cc60eeaea423dd3897c828a32c4595f7a
+    design: e0ed3b6bd024f30dc29cb017e0db7d69d3eab0e2ff5b6b5f59bea47c3b303d7d
 phases:
 - id: PHASE-1
   title: Core Infrastructure, Security Baseline & Design Shell
@@ -697,6 +697,29 @@ phases:
       clamp, and preserved CardDescription
     started_at: '2026-12-23T11:42:51Z'
     completed_at: '2026-12-23T12:58:56Z'
+  - id: FIX-009
+    kind: fix
+    slug: replace-dynamic-project-name-in-invite-request-access-button-with-static-label
+    title: Replace Dynamic Project Name in Invite Request Access Button with Static
+      Label
+    objective: Long project titles overflow the fixed-height nowrap Request Access
+      button on /invite/[token] -> remove dynamic project_name from the CTA label
+      and keep layout responsive
+    depends_on: []
+    status: IMPLEMENTED
+    started_at: '2026-12-23T14:20:35Z'
+    completed_at: '2026-12-23T14:43:40Z'
+  - id: FIX-010
+    kind: fix
+    slug: highlight-active-access-requests-link-in-appsidebar
+    title: Highlight active Access Requests link in AppSidebar
+    objective: Access Requests sidebar item lacked active styling and aria-current
+      on /admin/approvals -> wire activeAdminNav === 'approvals' in AppSidebar matching
+      sibling admin links
+    depends_on: []
+    status: IMPLEMENTED
+    started_at: '2026-12-23T14:49:21Z'
+    completed_at: '2026-12-23T14:57:08Z'
 - id: FEATURES
   title: Post-MVP Features & Enhancements
   milestone: Incremental context-anchored product features.

@@ -3,11 +3,11 @@
 # Development Roadmap
 
 - **Roadmap Status:** `approved` (v2)
-- **Progress:** 31/31 specifications implemented (100%)
+- **Progress:** 33/33 specifications implemented (100%)
 
 | Status | Count |
 |---|---:|
-| IMPLEMENTED | 31 |
+| IMPLEMENTED | 33 |
 | IN PROGRESS | 0 |
 | PLANNED | 0 |
 | BLOCKED | 0 |
@@ -49,6 +49,8 @@ FIXES — Bug Fixes & Maintenance  [STATUS: IMPLEMENTED]
     [IMPLEMENTED] FIX-006 — Enforce Real-Time & Server-Side Title Case Project Naming
     [IMPLEMENTED] FIX-007 — Client-Friendly New Request Rich Text Editor & Request Type Help Popover
     [IMPLEMENTED] FIX-008 — Responsive Multi-Line Project Name Sizing in Home Workspace Cards
+    [IMPLEMENTED] FIX-009 — Replace Dynamic Project Name in Invite Request Access Button with Static Label
+    [IMPLEMENTED] FIX-010 — Highlight active Access Requests link in AppSidebar
 
 FEATURES — Post-MVP Features & Enhancements  [STATUS: IMPLEMENTED]
     [IMPLEMENTED] FEAT-001 — Trello-Style Tactile Kanban Card Drag-and-Drop
@@ -290,6 +292,16 @@ RELEASE-1 — Initial Release & Production Deployment  [STATUS: IMPLEMENTED]
   - [x] Home (/) Workspace project card titles dynamically apply bold typography tiers (<=28 chars: 16px, 29-55 chars: 14px wrapping, >55 chars: 13px with line-clamp-3 fallback and native title tooltip)
   - [x] CardDescription styling, Archived badge alignment, card footer layout, and compact single-line AppSidebar/AppHeader titles remain preserved
   - [x] Vitest unit tests verify length-tier styling, bold weight, wrapping, fallback clamp, and preserved CardDescription
+
+#### `[IMPLEMENTED]` `[FIX]` FIX-009: Replace Dynamic Project Name in Invite Request Access Button with Static Label
+- **Objective:** Long project titles overflow the fixed-height nowrap Request Access button on /invite/[token] -> remove dynamic project_name from the CTA label and keep layout responsive
+- **Depends on:** None
+- **Completed at:** `2026-12-23T14:43:40Z`
+
+#### `[IMPLEMENTED]` `[FIX]` FIX-010: Highlight active Access Requests link in AppSidebar
+- **Objective:** Access Requests sidebar item lacked active styling and aria-current on /admin/approvals -> wire activeAdminNav === 'approvals' in AppSidebar matching sibling admin links
+- **Depends on:** None
+- **Completed at:** `2026-12-23T14:57:08Z`
 
 ### FEATURES — Post-MVP Features & Enhancements (`IMPLEMENTED`)
 **Milestone:** Incremental context-anchored product features.

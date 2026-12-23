@@ -1,8 +1,8 @@
 ---
 artifact: design-system
 status: approved
-version: 7
-updated_at: '2026-12-23T11:02:00Z'
+version: 8
+updated_at: '2026-12-23T14:24:02Z'
 upstream_hashes:
   project_context: f33411d79f7f6354e36942368c1269c97007125d14b289a848145f65c3a144c8
 ---
@@ -126,7 +126,7 @@ All primitives are sourced from `shadcn-svelte` (customized strictly via CSS var
 2. **Project Invite & Access Request (`/invite/[token]`):**
    - Centered card showing the project title and clear onboarding state:
      - Unauthenticated → `"Continue with Google to request access"`.
-     - Authenticated (not a member) → Invisible/managed **Cloudflare Turnstile** widget + `"Request Access to <Project>"` button.
+     - Authenticated (not a member) → Project title heading (`break-words`) + invisible/managed **Cloudflare Turnstile** widget + static `"Request Access"` button (never interpolating arbitrary-length project names into CTAs; responsive wrapping `h-auto min-h-10 whitespace-normal py-2.5 text-center` on invite CTAs for narrow viewports).
      - Pending → Calm status card (`"Access Requested — Waiting for developer approval"`).
      - Declined → Respectful notice explaining access was not approved.
      - Already approved → Immediate redirect to the project board.
