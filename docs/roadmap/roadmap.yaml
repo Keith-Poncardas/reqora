@@ -538,7 +538,7 @@ phases:
 - id: FIXES
   title: Bug Fixes & Maintenance
   milestone: Verified bug fixes and regression safeguards.
-  status: IN PROGRESS
+  status: IMPLEMENTED
   specs:
   - id: FIX-001
     kind: fix
@@ -611,7 +611,7 @@ phases:
       alongside existing GoMail SMTP, plus bounded retries, secret-free delivery observability,
       safe debounce handling, and a rate-limited Owner-only test-email endpoint.
     depends_on: []
-    status: IN PROGRESS
+    status: IMPLEMENTED
     acceptance_criteria:
     - Zero-dependency Go stdlib GmailAPITransport delivers multipart RFC 2822 emails
       over HTTPS port 443 using narrow gmail.send OAuth2 refresh-token auth while
@@ -628,6 +628,7 @@ phases:
       inbox receipt from Render confirm actual email delivery across test endpoint
       and important notification triggers
     started_at: '2026-12-23T05:18:40Z'
+    completed_at: '2026-12-23T07:20:25Z'
 - id: FEATURES
   title: Post-MVP Features & Enhancements
   milestone: Incremental context-anchored product features.

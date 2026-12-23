@@ -3,12 +3,12 @@
 # Development Roadmap
 
 - **Roadmap Status:** `approved` (v2)
-- **Progress:** 27/28 specifications implemented (96%)
+- **Progress:** 28/28 specifications implemented (100%)
 
 | Status | Count |
 |---|---:|
-| IMPLEMENTED | 27 |
-| IN PROGRESS | 1 |
+| IMPLEMENTED | 28 |
+| IN PROGRESS | 0 |
 | PLANNED | 0 |
 | BLOCKED | 0 |
 | SUPERSEDED | 0 |
@@ -40,12 +40,12 @@ PHASE-5 — Security Operations, Full Verification & Production CI/CD  [STATUS: 
     [IMPLEMENTED] P5-S1 — Owner Audit Log Viewer & Suspicious-Activity SMTP Alerts
     [IMPLEMENTED] P5-S2 — Playwright E2E Suite, Security Verification, GitHub Actions CI/CD & Encrypted Backups
 
-FIXES — Bug Fixes & Maintenance  [STATUS: IN PROGRESS]
+FIXES — Bug Fixes & Maintenance  [STATUS: IMPLEMENTED]
     [IMPLEMENTED] FIX-001 — Sanitized PostgreSQL Connect Diagnostics and Dev DB Preflight
     [IMPLEMENTED] FIX-002 — Minimal OAuth Sign-In Card & Consistent Pre-Hydration Page Loader
     [IMPLEMENTED] FIX-003 — Consolidate Sidebar Footer Actions into Single Popover
     [IMPLEMENTED] FIX-004 — Real-Time Project Visibility & Bidirectional Approval Sync
-    [IN PROGRESS] FIX-005 — Production HTTPS Email Delivery (Gmail API + SMTP), Retries & Observability
+    [IMPLEMENTED] FIX-005 — Production HTTPS Email Delivery (Gmail API + SMTP), Retries & Observability
 
 FEATURES — Post-MVP Features & Enhancements  [STATUS: IMPLEMENTED]
     [IMPLEMENTED] FEAT-001 — Trello-Style Tactile Kanban Card Drag-and-Drop
@@ -217,7 +217,7 @@ RELEASE-1 — Initial Release & Production Deployment  [STATUS: IMPLEMENTED]
   - [x] Non-production OAuth test stub is verified completely disabled when production build/env flags are active
   - [x] Encrypted daily backup workflow and documented restore drill execute cleanly against a test PostgreSQL database
 
-### FIXES — Bug Fixes & Maintenance (`IN PROGRESS`)
+### FIXES — Bug Fixes & Maintenance (`IMPLEMENTED`)
 **Milestone:** Verified bug fixes and regression safeguards.
 
 #### `[IMPLEMENTED]` `[FIX]` FIX-001: Sanitized PostgreSQL Connect Diagnostics and Dev DB Preflight
@@ -247,15 +247,16 @@ RELEASE-1 — Initial Release & Production Deployment  [STATUS: IMPLEMENTED]
   - [x] Owners and assigned Developers receive real-time access_request.created and access_request.updated WS events keeping pending badges, /admin/approvals, and ProjectMembersPanel synchronized across tabs
   - [x] Go and Vitest regression tests cover invite realtime hooks, forced refresh race guards, reconnect catch-up, and pending invite screen transitions
 
-#### `[IN PROGRESS]` `[FIX]` FIX-005: Production HTTPS Email Delivery (Gmail API + SMTP), Retries & Observability
+#### `[IMPLEMENTED]` `[FIX]` FIX-005: Production HTTPS Email Delivery (Gmail API + SMTP), Retries & Observability
 - **Objective:** Resolve Render Free-Tier outbound SMTP port 25/465/587 blocking by adding a zero-dependency Go stdlib Gmail REST API HTTPS transport behind mailer.Transport alongside existing GoMail SMTP, plus bounded retries, secret-free delivery observability, safe debounce handling, and a rate-limited Owner-only test-email endpoint.
 - **Depends on:** None
+- **Completed at:** `2026-12-23T07:20:25Z`
 - **Acceptance Criteria:**
-  - [ ] Zero-dependency Go stdlib GmailAPITransport delivers multipart RFC 2822 emails over HTTPS port 443 using narrow gmail.send OAuth2 refresh-token auth while preserving GoMailTransport (SMTP_*) via EMAIL_TRANSPORT=auto|gmail_api|smtp
-  - [ ] AsyncMailer performs bounded retries with backoff on transient failures, cancels cleanly on shutdown, and emits secret-free structured logs for delivery success, retry, failure, and skip/drop events
-  - [ ] notifications.Service inspects Enqueue results and avoids burning email_debounce_state slots when enqueueing is rejected
-  - [ ] Rate-limited Owner-only POST /api/admin/email/test executes synchronous transport delivery, audits invocation, and returns accepted status or sanitized error without leaking secrets
-  - [ ] Go unit/httptest suites, docs/operations/smtp-deliverability.md, and live end-to-end inbox receipt from Render confirm actual email delivery across test endpoint and important notification triggers
+  - [x] Zero-dependency Go stdlib GmailAPITransport delivers multipart RFC 2822 emails over HTTPS port 443 using narrow gmail.send OAuth2 refresh-token auth while preserving GoMailTransport (SMTP_*) via EMAIL_TRANSPORT=auto|gmail_api|smtp
+  - [x] AsyncMailer performs bounded retries with backoff on transient failures, cancels cleanly on shutdown, and emits secret-free structured logs for delivery success, retry, failure, and skip/drop events
+  - [x] notifications.Service inspects Enqueue results and avoids burning email_debounce_state slots when enqueueing is rejected
+  - [x] Rate-limited Owner-only POST /api/admin/email/test executes synchronous transport delivery, audits invocation, and returns accepted status or sanitized error without leaking secrets
+  - [x] Go unit/httptest suites, docs/operations/smtp-deliverability.md, and live end-to-end inbox receipt from Render confirm actual email delivery across test endpoint and important notification triggers
 
 ### FEATURES — Post-MVP Features & Enhancements (`IMPLEMENTED`)
 **Milestone:** Incremental context-anchored product features.
